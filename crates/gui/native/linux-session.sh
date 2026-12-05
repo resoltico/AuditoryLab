@@ -20,14 +20,13 @@ export LIBGL_ALWAYS_SOFTWARE=1
 : "${DBUS_SESSION_BUS_ADDRESS:?private session bus required}"
 : "${DISPLAY:?native X11 display required}"
 : "${XAUTHORITY:?private X11 authorization required}"
-openbox --sm-disable > "$scratch/window-manager.log" 2>&1 &
-wm_pid=$!
+wm_pid=
 compositor_pid=
 portal_pid=
 stop_process() {
   local child=$1
   kill "$child" 2>/dev/null || true
-  for attempt in {1..20}; do
+  for _ in {1..20}; do
     if ! kill -0 "$child" 2>/dev/null; then wait "$child" 2>/dev/null || true; return; fi
     sleep 0.1
   done
@@ -37,34 +36,23 @@ stop_process() {
 cleanup() {
   if [[ -n "$portal_pid" ]]; then stop_process "$portal_pid"; fi
   if [[ -n "$compositor_pid" ]]; then stop_process "$compositor_pid"; fi
-  stop_process "$wm_pid"
+  if [[ -n "$wm_pid" ]]; then stop_process "$wm_pid"; fi
 }
 trap cleanup EXIT
-wm_ready=
-for attempt in {1..100}; do
-  if ! kill -0 "$wm_pid" 2>/dev/null; then cat "$scratch/window-manager.log"; exit 1; fi
-  if xprop -root _NET_SUPPORTED 2>/dev/null | rg -q '(^|[ ,])_NET_ACTIVE_WINDOW([, ]|$)'; then
-    wm_ready=yes
-    break
-  fi
-  sleep 0.1
-done
-if [[ -z "$wm_ready" ]]; then
-  xprop -root _NET_SUPPORTED > "$scratch/failure-window-manager.txt"
-  echo 'Native window manager did not establish EWMH activation support' >&2
-  exit 1
-fi
 if [[ "$session" == wayland ]]; then
   cat > "$scratch/sway.conf" <<'CONFIG'
 xwayland disable
 focus_follows_mouse no
 output * mode 1600x1100
 CONFIG
+  # This is a private Xvfb. Leave it unmanaged so native input can go
+  # directly to the single outer Sway window without EWMH activation or a title lookup.
+  before=$(xwininfo -root -children)
   WLR_BACKENDS=x11 WLR_RENDERER=pixman \
     sway --unsupported-gpu --debug --config "$scratch/sway.conf" > "$scratch/compositor.log" 2>&1 &
   compositor_pid=$!
   socket=
-  for attempt in {1..100}; do
+  for _ in {1..100}; do
     for candidate in "$XDG_RUNTIME_DIR"/wayland-*; do
       if [[ -S "$candidate" ]]; then socket=${candidate##*/}; break; fi
     done
@@ -77,27 +65,40 @@ CONFIG
   export XDG_CURRENT_DESKTOP=sway
   export XDG_SESSION_TYPE=wayland
   export GDK_BACKEND=wayland
-  # Native X11 input goes into the compositor's real nested output surface.
+  # Only consider newly created, viewable root children. The X11 backend is
+  # the only client that should create a window on this display in this phase.
   outer=
-  for attempt in {1..100}; do
-    mapfile -t windows < <(xwininfo -root -tree | sed -n 's/^[[:space:]]*\(0x[[:xdigit:]]*\).*/\1/p')
+  for _ in {1..100}; do
+    if ! kill -0 "$compositor_pid" 2>/dev/null; then cat "$scratch/compositor.log"; exit 1; fi
+    mapfile -t windows < <(xwininfo -root -children | sed -n 's/^[[:space:]]*\(0x[[:xdigit:]]*\).*/\1/p')
+    candidates=()
     for window in "${windows[@]}"; do
-      # wlroots publishes the UTF-8 _NET_WM_NAME, not a legacy WM_NAME.
-      if xprop -id "$window" _NET_WM_NAME 2>/dev/null | rg -q '"wlroots - ' \
-        && xwininfo -id "$window" 2>/dev/null | rg -q 'Map State: IsViewable'; then
-        outer=$window
-        break
+      if ! rg -q "^[[:space:]]*$window([[:space:]]|$)" <<< "$before" \
+        && xwininfo -id "$window" 2>/dev/null | rg 'Map State: IsViewable' > /dev/null; then
+        candidates+=("$window")
       fi
     done
-    if [[ -n "$outer" ]]; then break; fi
+    if (( ${#candidates[@]} > 1 )); then
+      echo 'More than one new visible X11 window on the private compositor display' >&2
+      break
+    fi
+    if (( ${#candidates[@]} == 1 )); then
+      outer=${candidates[0]}
+      break
+    fi
     sleep 0.1
   done
   if [[ -z "$outer" ]]; then
     xwininfo -root -tree > "$scratch/failure-x11-tree.txt"
-    echo 'No visible native compositor output with the expected _NET_WM_NAME' >&2
+    echo 'No unique new visible native compositor output on the private X11 display' >&2
     exit 1
   fi
-  xdotool windowactivate --sync "$outer"
+  timeout 5s xdotool windowfocus "$outer"
+  focused=$(timeout 5s xdotool getwindowfocus -f)
+  if (( focused != outer )); then
+    echo "The nested compositor did not receive X11 input focus: wanted $outer, got $focused" >&2
+    exit 1
+  fi
   if ! rg -qi 'Creating pixman renderer|pixman' "$scratch/compositor.log"; then
     cat "$scratch/compositor.log"
     echo 'Wayland compositor did not establish its requested Pixman composition backend' >&2
@@ -114,6 +115,22 @@ CONFIG
     fi
   done
 else
+  openbox --sm-disable > "$scratch/window-manager.log" 2>&1 &
+  wm_pid=$!
+  wm_ready=
+  for _ in {1..100}; do
+    if ! kill -0 "$wm_pid" 2>/dev/null; then cat "$scratch/window-manager.log"; exit 1; fi
+    if xprop -root _NET_SUPPORTED 2>/dev/null | rg -q '(^|[ ,])_NET_ACTIVE_WINDOW([, ]|$)'; then
+      wm_ready=yes
+      break
+    fi
+    sleep 0.1
+  done
+  if [[ -z "$wm_ready" ]]; then
+    xprop -root _NET_SUPPORTED > "$scratch/failure-window-manager.txt"
+    echo 'Native window manager did not establish EWMH activation support' >&2
+    exit 1
+  fi
   unset WAYLAND_DISPLAY
   export XDG_CURRENT_DESKTOP=GNOME
   export XDG_SESSION_TYPE=x11
