@@ -34,6 +34,63 @@ def test():
             with self.assertRaises(ValueError):
                 require({}, True, True)
 
+        def test_core_mutation_inputs_distinguish_desktop_and_core_changes(self):
+            from copy import deepcopy
+            from core_mutation import locked_core, manifest_inputs, workflow_inputs
+
+            registry = "registry+https://github.com/rust-lang/crates.io-index"
+            records = [
+                {"name": "auditorylab-core", "version": "1.0.0", "dependencies": ["fft"]},
+                {"name": "fft", "version": "1.0.0", "source": registry,
+                 "checksum": "fft-original", "dependencies": ["complex 1.0.0"]},
+                {"name": "complex", "version": "1.0.0", "source": registry,
+                 "checksum": "complex-original"},
+                {"name": "slint", "version": "1.0.0", "source": registry},
+            ]
+
+            def locked(records):
+                return locked_core({"version": 4, "package": records})
+
+            original = locked(records)
+            updated = deepcopy(records)
+            updated[3]["version"] = "1.0.1"
+            self.assertEqual(original, locked(updated))
+            updated[2]["checksum"] = "complex-changed"
+            self.assertNotEqual(original, locked(updated))
+            updated[2].pop("source")
+            with self.assertRaisesRegex(ValueError, "external path dependency"):
+                locked(updated)
+            with self.assertRaisesRegex(ValueError, "Ambiguous locked dependency fft"):
+                locked([*records, {**records[1], "version": "2.0.0"}])
+
+            manifest = {
+                "workspace": {"dependencies": {"renamed": {"package": "fft"}, "slint": "1.0.0"}},
+                "patch": {"crates-io": {"desktop-fork": {"path": "third_party/desktop"}}},
+                "profile": {"mutants": {"debug": False}},
+            }
+            core = {"target": {"cfg(unix)": {"dev-dependencies": {"renamed": {"workspace": True}}}}}
+
+            def project(manifest):
+                return manifest_inputs(deepcopy(manifest), core, original[1])
+
+            updated = deepcopy(manifest)
+            updated["workspace"]["dependencies"]["slint"] = "1.0.1"
+            updated["patch"]["crates-io"].clear()
+            self.assertEqual(project(manifest), project(updated))
+            updated["workspace"]["dependencies"]["renamed"]["features"] = ["fast"]
+            self.assertNotEqual(project(manifest), project(updated))
+            updated = deepcopy(manifest)
+            updated["patch"]["crates-io"]["other-name"] = {"package": "complex", "path": "local"}
+            self.assertNotEqual(project(manifest), project(updated))
+            updated = deepcopy(manifest)
+            updated["profile"]["mutants"]["debug"] = True
+            self.assertNotEqual(project(manifest), project(updated))
+
+            workflow = "env:\n  RUST_BACKTRACE: '1'\njobs:\n  lint:\n    steps: []\n  mutation:\n    runs-on: ubuntu-24.04\n"
+            self.assertEqual(workflow_inputs(workflow), workflow_inputs(workflow.replace("steps: []", "steps: [lint]")))
+            self.assertNotEqual(workflow_inputs(workflow), workflow_inputs(workflow.replace("'1'", "'0'")))
+            self.assertNotEqual(workflow_inputs(workflow), workflow_inputs(workflow.replace("24.04", "22.04")))
+
         def test_icon_failure_is_local_to_macos_packaging_and_blocks_release(self):
             # Inspect the actual declared dependency edges, not a second graph.
             text = Path('.github/workflows/ci.yml').read_text()

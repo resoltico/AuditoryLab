@@ -150,22 +150,12 @@ jobs:
         run: cargo deny check advisories
       - if: github.event_name != 'schedule'
         run: cargo deny check
-      - name: Detect core source changes
+      - name: Detect changes to core mutation inputs
         id: changes
         if: github.event_name != 'schedule' && !inputs.release
         env:
           BASE_REVISION: ${{ github.event.pull_request.base.sha || github.event.before || github.sha }}
-        run: |
-          base="$BASE_REVISION"
-          if ! git cat-file -e "${base}^{commit}" 2>/dev/null; then
-            base="$(git rev-parse HEAD^)"
-          fi
-          git diff --name-only "$base" HEAD -- crates/core Cargo.toml Cargo.lock rust-toolchain.toml .cargo .github/workflows/ci.yml > target/core-changes.txt
-          if [[ -s target/core-changes.txt ]]; then
-            echo 'core-changed=true' >> "$GITHUB_OUTPUT"
-          else
-            echo 'core-changed=false' >> "$GITHUB_OUTPUT"
-          fi
+        run: python3 .github/core_mutation.py "$BASE_REVISION" HEAD >> "$GITHUB_OUTPUT"
   domain:
     if: github.event_name != 'schedule'
     runs-on: ubuntu-24.04
