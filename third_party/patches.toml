@@ -1,6 +1,8 @@
 [[patch]]
 name = "i-slint-core"
 issue = "https://github.com/resoltico/AuditoryLab/issues/45"
+# Accumulated clips: https://github.com/resoltico/AuditoryLab/issues/46
+# Oversized focus reveal: https://github.com/resoltico/AuditoryLab/issues/52
 version = "1.19.1"
 url = "https://static.crates.io/crates/i-slint-core/i-slint-core-1.19.1.crate"
 sha256 = "8764dedbc051cd5813c320dfe91e0c5be99169f171e1385c6fc183ae7e1b90ba"
@@ -15,6 +17,7 @@ sha256 = "2d170c0918bd38f3afd3dcced2056f8741b8652867ab2554d58a47ad870eab09"
 [[patch]]
 name = "winit"
 issue = "https://github.com/resoltico/AuditoryLab/issues/47"
+# Wayland modeless parent: https://github.com/resoltico/AuditoryLab/issues/48
 version = "0.30.13"
 url = "https://static.crates.io/crates/winit/winit-0.30.13.crate"
 sha256 = "a6755fa58a9f8350bd1e472d4c3fcc25f824ec358933bba33306d0b63df5978d"
@@ -36,6 +39,7 @@ sha256 = "1ff70929083a8c1a5f6cd7c904b6071c7914ad04739b510c2f7239dfc9b7dabe"
 [[patch]]
 name = "accesskit_windows"
 issue = "https://github.com/resoltico/AuditoryLab/issues/49"
+# Unsupported text range searches: https://github.com/resoltico/AuditoryLab/issues/53
 version = "0.35.2"
 url = "https://static.crates.io/crates/accesskit_windows/accesskit_windows-0.35.2.crate"
 sha256 = "498668b90da9995302a0055aaecad4756932333da2ddef6baee1c00844c430fc"

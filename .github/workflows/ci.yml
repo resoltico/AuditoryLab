@@ -107,7 +107,7 @@ jobs:
         if: github.event_name != 'schedule'
         run: |
           cargo xtask check-targets
-          python3 .github/qualification.py --test
+          python3 -B .github/qualification.py --test
       - name: Verify maintained dependency patches and target graphs
         if: github.event_name != 'schedule'
         run: cargo xtask verify-vendor
