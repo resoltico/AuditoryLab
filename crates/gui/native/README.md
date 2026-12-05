@@ -36,7 +36,7 @@ X11 parent qualification obtains the showing main window's nonzero XID independe
 
 ## Wayland Details parent
 
-In a nested Sway session, run the debug app with the initialized isolated library used above and use the session’s `WAYLAND_DISPLAY` and set `WAYLAND_DEBUG=client`. Open Audio Details from the Workbench. Interact with the main window while Details is open. Close and reopen Details and check that it stays above the main window and that main-window input still works. In the client protocol trace, each newly shown Details toplevel must send `xdg_toplevel.set_parent` with the current main toplevel. Record the source identity and trace. The automatic portal check above verifies a separate protocol operation.
+In a nested Sway session, run the debug app with the initialized isolated library used above and use the session’s `WAYLAND_DISPLAY` and set `WAYLAND_DEBUG=client`. Open Audio Details from the Workbench. Interact with the main window while Details is open. Close and reopen Details and verify that main-window input still works. In the client protocol trace, each newly shown Details toplevel must send `xdg_toplevel.set_parent` with the current main toplevel. To check stacking, overlap both windows, focus the main window, and inspect which window the compositor draws on top. On Sway 1.9, Details stayed above a tiled main window. With both windows floating, focusing the main window raised it above Details. Record the source identity, compositor version, window layout, observed stacking and native trace. The automatic portal check above verifies a separate protocol operation.
 
 ## macOS Dock Quit operator check
 
