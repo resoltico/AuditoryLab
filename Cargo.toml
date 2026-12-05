@@ -47,9 +47,9 @@ toml = { version = "1.2.0", default-features = false, features = ["parse", "serd
 waveadapter = "0.3.1"
 winapi-util = "0.1.11"
 # Slint requires compat-1-18; the language edition is selected independently in build.rs.
-slint = { version = "=1.19.0", default-features = false, features = ["std", "compat-1-18", "backend-winit", "renderer-femtovg", "accessibility", "raw-window-handle-06", "unstable-winit-030"] }
+slint = { version = "=1.19.1", default-features = false, features = ["std", "compat-1-18", "backend-winit", "renderer-femtovg", "accessibility", "raw-window-handle-06", "unstable-winit-030"] }
 embed-resource = "=3.0.12"
-slint-build = { version = "=1.19.0", default-features = false, features = ["compat-1-18"] }
+slint-build = { version = "=1.19.1", default-features = false, features = ["compat-1-18"] }
 libc = "0.2"
 rustix = { version = "1.1.6", default-features = false, features = ["std", "fs"] }
 rfd = { version = "0.18.0", default-features = false, features = [
@@ -122,7 +122,7 @@ lto = "thin"
 codegen-units = 1
 strip = true
 
-# Preserve accessibility, focus, native input, modeless windows and termination.
+# Preserve accessibility, focus, modeless windows and termination.
 [patch.crates-io]
 accesskit_windows = { path = "third_party/accesskit_windows" }
 i-slint-core = { path = "third_party/i-slint-core" }
@@ -132,6 +132,3 @@ winit = { path = "third_party/winit" }
 symphonia-codec-aac = { path = "third_party/symphonia-codec-aac" }
 
 symphonia-format-riff = { path = "third_party/symphonia-format-riff" }
-
-# Slint build tools still use pin-utils through spin_on; use core::pin::pin!.
-spin_on = { path = "third_party/spin_on" }

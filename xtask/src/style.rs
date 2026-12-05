@@ -1,4 +1,4 @@
-//! Formatting checks over the repository's tracked Rust and Slint source.
+//! Formatting checks over the repository's Rust and Slint source.
 use crate::{Result, capture};
 use std::{fs, path::Path, process::Command};
 
@@ -6,6 +6,9 @@ pub(crate) fn check() -> Result<()> {
     let files = capture(Command::new("git").args([
         "ls-files",
         "-z",
+        "--cached",
+        "--others",
+        "--exclude-standard",
         "--",
         "*.rs",
         "*.slint",
@@ -25,18 +28,36 @@ pub(crate) fn check() -> Result<()> {
             .extension()
             .is_some_and(|extension| extension == "slint")
     }) {
-        return Err("style discovery must contain tracked Rust and Slint source".into());
+        return Err("style discovery must contain Rust and Slint source".into());
     }
     check_formatter_version()?;
     let mut failures = Vec::new();
     for path in paths {
-        let text = fs::read_to_string(path)?;
         if Path::new(path)
             .extension()
-            .is_some_and(|extension| extension == "slint")
+            .is_some_and(|extension| extension == "rs")
         {
+            let output = Command::new("rustfmt")
+                .args([
+                    "--check",
+                    "--edition",
+                    "2024",
+                    "--config",
+                    "skip_children=true",
+                    "--",
+                    path,
+                ])
+                .output()?;
+            if !output.status.success() {
+                failures.push(format!(
+                    "{path}: rustfmt check failed\n{}{}",
+                    String::from_utf8_lossy(&output.stdout),
+                    String::from_utf8_lossy(&output.stderr)
+                ));
+            }
+        } else {
             let formatted = capture(Command::new("slint-lsp").args(["format", path]))?;
-            if formatted != text.as_bytes() {
+            if formatted != fs::read(path)? {
                 failures.push(format!("{path}: slint-lsp format would change this file"));
             }
         }
@@ -47,18 +68,8 @@ pub(crate) fn check() -> Result<()> {
     Ok(())
 }
 fn check_formatter_version() -> Result<()> {
-    let lock: toml::Value = toml::from_str(&fs::read_to_string("Cargo.lock")?)?;
-    let packages = lock["package"]
-        .as_array()
-        .ok_or("Cargo.lock packages missing")?;
-    let versions = packages
-        .iter()
-        .filter(|package| package["name"].as_str() == Some("slint"))
-        .map(|package| package["version"].as_str().ok_or("Slint version missing"))
-        .collect::<std::result::Result<Vec<_>, _>>()?;
-    let [version] = versions.as_slice() else {
-        return Err("one resolved Slint version is required".into());
-    };
+    let lock = fs::read_to_string("Cargo.lock")?;
+    let version = crate::resolved_slint_version(&lock)?;
     let installed = capture(Command::new("slint-lsp").arg("--version")).map_err(|error| {
         format!(
             "cannot run slint-lsp ({error}); install it with \

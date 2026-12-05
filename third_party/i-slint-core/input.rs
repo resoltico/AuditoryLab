@@ -231,7 +231,7 @@ pub struct TouchHistory {
 
 /// The mouse events a backend can deliver to the runtime.
 #[allow(missing_docs)]
-#[repr(C)]
+#[repr(C, u8)]
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum BackendMouseEvent {
     /// The mouse or finger was pressed
@@ -350,7 +350,7 @@ pub enum InputEventResult {
 /// This value is returned by the `input_event_filter_before_children` function, which
 /// can specify how to further process the event.
 /// See [`crate::items::ItemVTable::input_event_filter_before_children`].
-#[repr(C)]
+#[repr(C, u8)]
 #[derive(Debug, Copy, Clone, PartialEq, Default)]
 pub enum InputEventFilterResult {
     /// The event is going to be forwarded to children, then the [`crate::items::ItemVTable::input_event`]
@@ -430,10 +430,6 @@ pub mod key_codes {
 /// map to keyboard modifiers.
 #[derive(Clone, Copy, Default, Debug)]
 pub(crate) struct InternalKeyboardModifierState {
-    // A backend's aggregate report is authoritative when supplied. Keep it
-    // separate from known physical sides: event flags need not include a
-    // preceding modifier-key event, and release notifications can precede flags.
-    platform_modifiers: Option<KeyboardModifiers>,
     left_alt: bool,
     right_alt: bool,
     altgr: bool,
@@ -446,28 +442,6 @@ pub(crate) struct InternalKeyboardModifierState {
 }
 
 impl InternalKeyboardModifierState {
-    pub(crate) fn synchronize_platform_modifiers(mut self, modifiers: KeyboardModifiers) -> Self {
-        self.platform_modifiers = Some(modifiers);
-        if !modifiers.alt {
-            self.left_alt = false;
-            self.right_alt = false;
-            self.altgr = false;
-        }
-        if !modifiers.control {
-            self.left_control = false;
-            self.right_control = false;
-        }
-        if !modifiers.meta {
-            self.left_meta = false;
-            self.right_meta = false;
-        }
-        if !modifiers.shift {
-            self.left_shift = false;
-            self.right_shift = false;
-        }
-        self
-    }
-
     /// Updates a flag of the modifiers if the key of the given text is pressed.
     /// Returns an updated modifier if detected; None otherwise;
     pub(crate) fn state_update(mut self, pressed: bool, text: &SharedString) -> Option<Self> {
@@ -512,49 +486,23 @@ impl InternalKeyboardModifierState {
     }
 
     pub fn shift(&self) -> bool {
-        self.platform_modifiers.map_or(self.right_shift || self.left_shift, |m| m.shift)
+        self.right_shift || self.left_shift
     }
     pub fn alt(&self) -> bool {
-        self.platform_modifiers.map_or(self.right_alt || self.left_alt, |m| m.alt)
+        self.right_alt || self.left_alt
     }
     pub fn meta(&self) -> bool {
-        self.platform_modifiers.map_or(self.right_meta || self.left_meta, |m| m.meta)
+        self.right_meta || self.left_meta
     }
     pub fn control(&self) -> bool {
-        self.platform_modifiers.map_or(self.right_control || self.left_control, |m| m.control)
+        self.right_control || self.left_control
     }
 
-    pub fn modifiers_for(&self, event: &InternalKeyEvent) -> KeyboardModifiers {
+    pub fn modifiers_for(&self, _event: &InternalKeyEvent) -> KeyboardModifiers {
         #[allow(unused_mut)]
         let mut alt = self.alt();
         #[allow(unused_mut)]
         let mut control = self.control();
-        let mut shift = self.shift();
-        let mut meta = self.meta();
-
-        // Preserve the immediate physical-family state on actual modifier-key
-        // callbacks. Winit may report the following aggregate after this event.
-        // Ordinary keys still use the last authoritative platform flags, even
-        // if a known side was pressed or released in the meantime.
-        if self.platform_modifiers.is_some()
-            && matches!(event.event_type, KeyEventType::KeyPressed | KeyEventType::KeyReleased)
-        {
-            match event.key_event.text.chars().next() {
-                Some(key_codes::Shift | key_codes::ShiftR) => {
-                    shift = self.left_shift || self.right_shift;
-                }
-                Some(key_codes::Control | key_codes::ControlR) => {
-                    control = self.left_control || self.right_control;
-                }
-                Some(key_codes::Meta | key_codes::MetaR) => {
-                    meta = self.left_meta || self.right_meta;
-                }
-                Some(key_codes::Alt) => {
-                    alt = self.left_alt || self.right_alt;
-                }
-                _ => {}
-            }
-        }
 
         // Windows treats Ctrl+Alt as implying AltGr, but not vice-versa
         // Unfortunately, our different backends produce different key combinations here.
@@ -584,11 +532,11 @@ impl InternalKeyboardModifierState {
                 //
                 // On platforms that don't provide text_without_modifiers, fall back to a simple
                 // heuristic that assumes A-Z & 0-9 are not produced with AltGr, but all other keys are.
-                let implies_altgr = if event.text_without_modifiers.is_empty() {
-                    event.key_event.text.chars().any(|c| !c.is_ascii_alphanumeric())
+                let implies_altgr = if _event.text_without_modifiers.is_empty() {
+                    _event.key_event.text.chars().any(|c| !c.is_ascii_alphanumeric())
                 } else {
-                    event.text_without_modifiers.to_lowercase()
-                        != event.key_event.text.to_lowercase()
+                    _event.text_without_modifiers.to_lowercase()
+                        != _event.key_event.text.to_lowercase()
                 };
                 if implies_altgr {
                     alt = false;
@@ -604,14 +552,14 @@ impl InternalKeyboardModifierState {
             let is_altgr = self.altgr
                 || (self.control()
                     && self.alt()
-                    && event.key_event.text.chars().any(|c| !c.is_ascii_alphanumeric()));
+                    && _event.key_event.text.chars().any(|c| !c.is_ascii_alphanumeric()));
             if is_altgr {
                 alt = false;
                 control = false;
             }
         }
 
-        KeyboardModifiers { alt, control, meta, shift }
+        KeyboardModifiers { alt, control, meta: self.meta(), shift: self.shift() }
     }
 }
 

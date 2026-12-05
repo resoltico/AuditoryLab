@@ -1,8 +1,8 @@
 # Dependency integration
 
-The workspace patches the native toolkit for accessibility, focus, multiline editing, modeless windows and macOS application menus, including typed Windows UI Automation interface arrays, the RIFF reader for bounded RF64/BW64 lengths, and the AAC decoder to refuse unsupported profiles and SBR rather than report an incomplete LC-only decode. Font-family resolution, fallback shaping and X11 DPI use the toolkit's upstream policy. The application embeds no fonts and uses system fonts; on Linux, Winit's Wayland window decorations embed the Cantarell title font, which packaging credits under its SIL Open Font License.
+The workspace patches toolkit focus and window behavior, Windows UI Automation, and two Symphonia readers. The application uses toolkit font selection, fallback shaping and X11 DPI. It embeds no fonts of its own. Winit's Wayland decorations embed Cantarell, which packaging credits under its SIL Open Font License.
 
-[patches.toml](patches.toml) defines archive URLs, versions and SHA-256 digests. [patches/](patches/) contains the exact unified diffs. Vendored source must equal its authenticated archive with the corresponding patch applied. Archive `Cargo.lock` files are retained when present; `spin_on` ships none and uses the workspace lockfile.
+[patches.toml](patches.toml) records the source archives, SHA-256 digests and project issue URLs. [patches/](patches/) contains the exact unified diffs. Vendored source must equal its authenticated archive with the corresponding patch applied. Archive `Cargo.lock` files are retained when present.
 
 ```sh
 cargo xtask verify-vendor
@@ -14,13 +14,15 @@ The verifier authenticates archives before extraction, compares every source byt
 
 | Component | Maintained behavior | Qualification |
 | --- | --- | --- |
-| spin_on | The executor uses `core::pin::pin!`, keeping `pin-utils` out of Slint's build-tool graph (RUSTSEC-2026-0441). | Ready/pending executor tests, the workspace GUI build and all target dependency graphs. |
-| Symphonia RIFF | RF64/BW64 ds64 lengths use checked bounds and bounded table metadata. | RF64/BW64 export-sample equivalence, invalid-size refusals and sparse seeking beyond 4 GiB in [recording decoder tests](../crates/app/src/storage/recording/decode/tests.rs). |
-| Symphonia AAC | Non-LC ADTS profiles and in-band SBR are rejected before incomplete samples can be returned. | AAC-profile and in-band SBR refusals in [recording decoder tests](../crates/app/src/storage/recording/decode/tests.rs), with AAC-LC fixture positive controls. |
-| AccessKit Windows | UIA SAFEARRAYs preserve typed provider interface pointers, their IID metadata and COM reference ownership; unsupported text searches return failure HRESULTs. | Native [selection tests](accesskit_windows/src/selection_tests.rs) and actual selected multiline text through the [Windows UI Automation harness](../crates/gui/native/windows.ps1). |
-| Slint core | Aggregate modifier synchronization, complete shaped multiline extents, maximal viewport coverage for oversized reveal targets, accumulated clipping and active-row focus validation. | Modifier, cursor, control-focus and clipped-editor [window tests](../crates/gui/src/window_tests.rs), [focus/reflow tests](../crates/gui/src/focus_reflow_tests.rs) and retired-row callback [adapter tests](../crates/gui/src/adapter_tests.rs). |
-| Slint Winit backend | Aggregate macOS modifiers and deferred OS termination routing use the shared native backend. | Wayland first-show/details recreation, macOS modifiers and About/Quit Save/Discard/Cancel through the [native harnesses](../crates/gui/native/README.md). |
-| Winit | Modeless Wayland parents can be reacquired, and AppKit termination is deferred/coalesced without replacing the toolkit delegate. | Parent recreation/invalid-parent checks through [Details binding](../crates/gui/src/details_parent.rs), [termination state tests](winit/src/platform_impl/macos/app_state.rs) and native Quit/Cancel. |
+| [Slint core · retired focus](https://github.com/resoltico/AuditoryLab/issues/45) | A retained input cannot keep focus after its model row or conditional parent is removed. | `control_focus_scrolls_into_view` and `retired_component_callbacks_stay_retired_after_undo`. |
+| [Slint core · accumulated clips](https://github.com/resoltico/AuditoryLab/issues/46) | Focus survives scroll clipping by intersecting ancestor clips in order. | `partly_scrolled_editor_keeps_focus_through_keys`. |
+| [Slint core · oversized focus reveal](https://github.com/resoltico/AuditoryLab/issues/52) | Keyboard focus reveals an oversized control across the available viewport. | `tab_reveals_oversized_control_in_short_window` and `reveal_bounds_tests`. |
+| [Slint Winit backend and Winit · AppKit termination](https://github.com/resoltico/AuditoryLab/issues/47) | The toolkit delegate defers native quit requests while the application resolves unsaved edits. | Winit `termination_tests` and the [macOS Dock Quit operator check](../crates/gui/native/README.md#macos-dock-quit-operator-check). |
+| [Winit · Wayland modeless parent](https://github.com/resoltico/AuditoryLab/issues/48) | Details requests the current Wayland parent without making the window modal. | The [Wayland Details operator check](../crates/gui/native/README.md#wayland-details-parent). |
+| [AccessKit Windows · typed selection arrays](https://github.com/resoltico/AuditoryLab/issues/49) | UIA selection arrays preserve typed provider pointers, IIDs and COM reference ownership. | `selection_tests` and the [Windows UI Automation harness](../crates/gui/native/windows.ps1). |
+| [AccessKit Windows · unsupported text search](https://github.com/resoltico/AuditoryLab/issues/53) | Unimplemented text range searches return a failure HRESULT. | `unsupported_range_searches_return_failure_hresult` in `selection_tests`. |
+| [Symphonia AAC · unsupported features](https://github.com/resoltico/AuditoryLab/issues/50) | Non-LC ADTS profiles and in-band SBR are refused before returning incomplete decode results. | `unsupported_aac_profiles_name_the_supported_profile` and `in_band_sbr_is_refused_instead_of_returning_only_the_lc_core`. |
+| [Symphonia RIFF · RF64/BW64 bounds](https://github.com/resoltico/AuditoryLab/issues/51) | RF64/BW64 ds64 lengths use checked bounds and bounded table metadata. | `rf64_and_bw64_decode_exporter_samples_and_reject_invalid_sizes` and `rf64_seeks_and_reads_past_four_gibibytes_without_copying_the_payload`. |
 
 Application widgets use `ensure-visible(ScrollBehavior.instant)` on their own rectangles when focused, and Library rows use that same public API. Slint owns caret scrolling and native smooth-scrolling requests. Focus validity intersects clipping rectangles through the ancestor chain; active-row checks reject retained controls from retired rows.
 
@@ -28,15 +30,30 @@ Application buttons use [the app-owned component](../crates/gui/ui/button.slint)
 
 The macOS application menu's About item opens the application's window containing its project and license actions. AppKit termination is intercepted through Winit's own application delegate; the delegate is not replaced. Repeated Quit joins one pending request; unavailable or abandoned handlers deny it.
 
+## Modifications to Slint
+
+Auditory Lab modified the following crates on 2026-12-05 for distribution under Slint's GPL-3.0-only option. The linked diffs identify the modified files and preserve the original notices.
+
+- [i-slint-core 1.19.1](patches/i-slint-core.patch) validates focus against active dynamic ancestors and accumulated clipping, and reveals oversized targets across the viewport.
+- [i-slint-backend-winit 1.19.1](patches/i-slint-backend-winit.patch) routes native AppKit termination requests to the application handler.
+
 ## Dependency boundaries
 
-[Cargo.toml](../Cargo.toml), [Cargo.lock](../Cargo.lock) and [patches.toml](patches.toml) define the current dependency graph. Slint core, the registry compiler and the backend share one version. TextInput owns shaped-caret scrolling; the application uses declared menu roles for native About and Quit placement. The backend uses Slint's Winit 0.30 API. AccessKit Unix uses the registry's current compatible adapter, whose structured cache signals are exercised through the native AT-SPI client.
+[Cargo.toml](../Cargo.toml) and [Cargo.lock](../Cargo.lock) pin the same Slint version for the compiler, core and backend. The backend uses Slint's Winit 0.30 API. Slint and Winit handle native modifier changes, including releasing keys the platform no longer reports as held. Slint owns shaped caret geometry and scrolling. Slint's build script and procedural macros use the registry executor. The runtime dependency view uses `cargo tree -e normal,no-proc-macro` and excludes `pin-utils` for both products. The [maintenance advisory exception](../deny.toml) is removed when Slint's build tools leave `pin-utils`.
 
-Modeless parent-request retention belongs to the [Details binding](../crates/gui/src/details_parent.rs): it reacquires native handles after recreation and never retains a retired Wayland surface. Winit exposes the parent request; Slint's first-show redraw remains separate from this application binding.
+Modeless parent-request retention belongs to the [Details binding](../crates/gui/src/details_parent.rs). It requests a parent with current native handles and releases those handles before Slint can retire the surface. Wayland's xdg-shell parent request is separate from the xdg-foreign handles used by file choosers.
 
 ## Checks
 
-The workspace GUI suite exercises the production controls and retained focus/input behavior. The core's `reveal_bounds_tests` specify literal minimal-move, oversized-coverage, scroll-limit and nonfinite cases; CI runs only that named vendor module with the current `std` feature before full production-feature GUI integration; renderer unit fixtures are outside this geometry test. On Linux, the [native graphical harness](../crates/gui/native/README.md) exercises the actual registry adapter through AT-SPI cache discovery and control updates.
+The workspace GUI tests exercise the production controls and retained focus and input behavior. The [native graphical harness](../crates/gui/native/README.md) exercises the registry Unix accessibility adapter, native focus and input, and file-chooser parent handles on X11 and Wayland. The Windows harness exercises native UIA across process boundaries.
+
+The oversized reveal test tabs to a button at 44 px text size in a 120 px window. With the patch the button covers the 84 px viewport. Without it, Tab focuses the button but leaves 52 px of the viewport uncovered. The core `reveal_bounds_tests` check scroll limits and nonfinite inputs independently of widget behavior:
+
+```sh
+CARGO_TARGET_DIR="$PWD/target/vendor-tests" cargo test --locked --manifest-path third_party/i-slint-core/Cargo.toml --no-default-features --features std --lib reveal_bounds_tests
+```
+
+Qualification of upstream multiline extents uses the full GUI suite on macOS, Linux and Windows.
 
 On Windows, provider-array tests exercise the native SAFEARRAY ABI and reference ownership:
 
@@ -49,7 +66,7 @@ The Windows patch preserves `ITextRangeProvider` and `IRawElementProviderSimple`
 On macOS, termination state tests exercise the request implementation:
 
 ```sh
-CARGO_TARGET_DIR="$PWD/target" cargo test --manifest-path third_party/winit/Cargo.toml --lib --locked termination
+CARGO_TARGET_DIR="$PWD/target/vendor-tests" cargo test --manifest-path third_party/winit/Cargo.toml --lib --locked termination
 ```
 
 Linux X11 scaling follows Xft DPI through Winit. The GNOME Wayland text-scaling reader obtains `text-scaling-factor` through GLib's `gsettings` utility because the toolkit's font-name preference does not include that factor. The reader runs on one worker with bounded process waits; no native font-family parsing or Pango/GTK loading is involved. Native backend identity determines whether the reader starts, so an X11 window does not apply the factor twice. macOS reads AppKit’s `systemFontSize`; its supported-app preferred-reading-size control is not an input to this adapter. Windows uses message-font metrics at 96 DPI. The [desktop guide](../docs/desktop.md#appearance-typography-and-accessibility) describes user-facing behavior.

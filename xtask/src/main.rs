@@ -87,6 +87,27 @@ fn version(metadata: &Value) -> Result<&str> {
         .ok_or_else(|| "workspace version missing".into())
 }
 
+fn resolved_slint_version(lock: &str) -> Result<String> {
+    let lock: toml::Table = toml::from_str(lock)?;
+    let packages = lock
+        .get("package")
+        .and_then(toml::Value::as_array)
+        .ok_or("Cargo.lock packages missing")?;
+    let mut slint = packages
+        .iter()
+        .filter(|package| package.get("name").and_then(toml::Value::as_str) == Some("slint"));
+    let package = slint
+        .next()
+        .filter(|_| slint.next().is_none())
+        .ok_or("one resolved Slint package is required in Cargo.lock")?;
+    package
+        .get("version")
+        .and_then(toml::Value::as_str)
+        .filter(|version| !version.is_empty())
+        .map(str::to_owned)
+        .ok_or_else(|| "Slint version missing from Cargo.lock".into())
+}
+
 fn rust_version() -> Result<String> {
     let source = fs::read_to_string("rust-toolchain.toml")?;
     source
@@ -278,7 +299,7 @@ fn desktop_entry(binary: &str) -> String {
     )
 }
 // Cargo metadata merges host/target and workspace feature sets. The selected
-// product's normal-edge tree supplies the enabled graph; metadata supplies IDs.
+// product's selected tree supplies the enabled graph; metadata supplies IDs.
 fn product_dependencies(
     metadata: &Value,
     product: &str,
@@ -326,7 +347,8 @@ fn about(product: &str, target: &str, meta: &Value, executable: Option<&Path>) -
             "auditorylab-gui"
         },
         target,
-        "normal",
+        // Procedural macros use normal Cargo edges but run only at compile time.
+        "normal,no-proc-macro",
     )?;
     let mut text = notices::assemble(
         &json,
@@ -343,19 +365,29 @@ fn about(product: &str, target: &str, meta: &Value, executable: Option<&Path>) -
         if target.contains("linux") {
             text.push_str(include_str!("../templates/accesskit-unix-notice.txt"));
         }
+        let slint_version = resolved_slint_version(&fs::read_to_string("Cargo.lock")?)?;
         // The Taffy crate archive omits its source LICENSE copyright notices.
         text.push_str(include_str!("../templates/taffy-notice.txt"));
-        text.push_str(include_str!("../templates/slint-badge-notice.txt"));
+        text.push_str(&notices::slint_notice(
+            include_str!("../templates/slint-badge-notice.txt"),
+            &slint_version,
+        )?);
         text.push_str(include_str!(
             "../templates/slint-widget-licenses/CC-BY-ND-4.0.txt"
         ));
         if target.contains("apple") {
-            text.push_str(include_str!("../templates/slint-cupertino-notice.txt"));
+            text.push_str(&notices::slint_notice(
+                include_str!("../templates/slint-cupertino-notice.txt"),
+                &slint_version,
+            )?);
             text.push_str(include_str!(
                 "../templates/slint-widget-licenses/Apache-2.0.txt"
             ));
         } else if target.contains("windows") || target.contains("linux") {
-            text.push_str(include_str!("../templates/slint-fluent-notice.txt"));
+            text.push_str(&notices::slint_notice(
+                include_str!("../templates/slint-fluent-notice.txt"),
+                &slint_version,
+            )?);
             text.push_str(include_str!("../templates/slint-widget-licenses/MIT.txt"));
         }
     }

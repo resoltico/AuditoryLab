@@ -53,6 +53,13 @@ fn source_location(package: &Value, name: &str, version: &str) -> Result<String>
         }
     }
 }
+pub(crate) fn slint_notice(template: &str, version: &str) -> Result<String> {
+    if !template.contains("{slint_version}") {
+        return Err("Slint notice template must contain {slint_version}".into());
+    }
+    Ok(template.replace("{slint_version}", version))
+}
+
 pub(crate) fn assemble(
     about: &Value,
     metadata: &Value,
@@ -263,5 +270,45 @@ mod tests {
         let own_set = BTreeSet::from(["own".into()]);
         let text = assemble(&only_own, &metadata, &own_set, &own_set, "1.99.0", false).unwrap();
         assert!(!text.contains("MPL text"), "{text}");
+    }
+}
+
+#[cfg(test)]
+mod slint_notice_tests {
+    use super::*;
+    use crate::resolved_slint_version;
+
+    #[test]
+    fn shipped_templates_show_the_resolved_slint_version() {
+        let lock = include_str!("../../Cargo.lock");
+        let version = resolved_slint_version(lock).unwrap();
+        assert!(lock.contains(&format!("name = \"slint\"\nversion = \"{version}\"")));
+        for template in [
+            include_str!("../templates/slint-badge-notice.txt"),
+            include_str!("../templates/slint-cupertino-notice.txt"),
+            include_str!("../templates/slint-fluent-notice.txt"),
+        ] {
+            let rendered = slint_notice(template, &version).unwrap();
+            assert!(
+                rendered
+                    .trim_start()
+                    .starts_with(&format!("Slint {version} "))
+            );
+            assert!(!rendered.contains("{slint_version}"));
+        }
+        assert!(slint_notice("Slint notice", &version).is_err());
+    }
+
+    #[test]
+    fn lock_requires_one_slint_package_with_a_version() {
+        let other_package = "[[package]]\nname = 'slint-build'\nversion = '1.2.3'\n";
+        let slint = "[[package]]\nname = 'slint'\nversion = '1.2.3'\n";
+        assert_eq!(
+            resolved_slint_version(&format!("{other_package}{slint}")).unwrap(),
+            "1.2.3"
+        );
+        assert!(resolved_slint_version(other_package).is_err());
+        assert!(resolved_slint_version("[[package]]\nname = 'slint'").is_err());
+        assert!(resolved_slint_version(&format!("{slint}{slint}")).is_err());
     }
 }

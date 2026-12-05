@@ -221,10 +221,10 @@ def main():
                 "XDG_CONFIG_HOME": str(scratch / "xdg-config"),
                 "XDG_DATA_HOME": str(scratch / "xdg-data"),
                 "XDG_CACHE_HOME": str(scratch / "xdg-cache"),
-                "WINIT_UNIX_BACKEND": args.session,
                 "SLINT_ACCESSIBILITY": "enable"})
     if args.session == "x11":
         env.pop("WAYLAND_DISPLAY", None)
+        env.pop("WAYLAND_SOCKET", None)
     else:
         env["WAYLAND_DEBUG"] = "client"
         env["AUDITORYLAB_NATIVE_QA_RECREATE_SURFACE"] = "1"
