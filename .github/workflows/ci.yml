@@ -35,7 +35,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     outputs:
-      core-changed: ${{ steps.changes.outputs.core-changed }}
+      core-changed: ${{ steps.changes.outputs.core-changed || 'true' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -155,7 +155,12 @@ jobs:
         if: github.event_name != 'schedule' && !inputs.release
         env:
           BASE_REVISION: ${{ github.event.pull_request.base.sha || github.event.before || github.sha }}
-        run: python3 .github/core_mutation.py "$BASE_REVISION" HEAD >> "$GITHUB_OUTPUT"
+        run: |
+          decision=$(python3 .github/core_mutation.py "$BASE_REVISION" HEAD)
+          case "$decision" in
+            core-changed=true|core-changed=false) printf '%s\n' "$decision" >> "$GITHUB_OUTPUT" ;;
+            *) echo 'Invalid core mutation decision.' >&2; exit 1 ;;
+          esac
   domain:
     if: github.event_name != 'schedule'
     runs-on: ubuntu-24.04
@@ -679,6 +684,6 @@ jobs:
       - name: Require every applicable qualification
         env:
           RESULTS: ${{ toJSON(needs) }}
-          RELEASE: ${{ inputs.release }}
+          RELEASE: ${{ inputs.release && 'true' || 'false' }}
           CORE_CHANGED: ${{ needs.lint.outputs.core-changed }}
         run: python3 .github/qualification.py

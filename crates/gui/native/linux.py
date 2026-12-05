@@ -16,6 +16,7 @@ import time
 import pyatspi
 from PIL import ImageGrab
 from gi.repository import GLib
+from atspi_text import text_of
 from wayland_surface import recreated_main_surfaces
 from x11_parent import verified_portal_parents, verified_transient
 from saved_record import saved_record
@@ -150,11 +151,6 @@ def app_for(pid):
         except (GLib.Error, RuntimeError):
             pass
     return None
-
-
-def text_of(node):
-    text = node.queryText()
-    return text.getText(0, text.characterCount)
 
 
 def visible_x11_windows(pid, title=None):
