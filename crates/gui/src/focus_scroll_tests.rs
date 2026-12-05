@@ -64,6 +64,89 @@ slint::slint! {
     }
 }
 
+slint::slint! {
+    #[edition = "1.19"]
+    import { Button } from "../ui/button.slint";
+    import { ScrollView } from "std-widgets.slint";
+    export component OversizedFocusProbe inherits Window {
+        default-font-size:44px;
+        preferred-width:420px; preferred-height:120px;
+        out property <length> viewport-height:scroll.visible-height;
+        public function focus-first() {first.focus();}
+        first := FocusScope { width:parent.width; height:36px; }
+        scroll := ScrollView {
+            y:36px; height:parent.height - self.y; width:parent.width;
+            content-height:300px;
+            Button { y:52px; width:260px; height:2.5rem; text:"Details"; }
+        }
+    }
+}
+
+#[test]
+fn tab_reveals_oversized_control_in_short_window() {
+    crate::test_platform::install();
+    let probe = OversizedFocusProbe::new().unwrap();
+    probe.show().unwrap();
+    probe
+        .window()
+        .set_size(slint::LogicalSize::new(420.0, 120.0));
+    probe.invoke_focus_first();
+    settle(probe.window());
+    let inner = WindowInner::from_pub(probe.window());
+    let first = inner.focus_item.borrow().upgrade().unwrap();
+    let button = inner
+        .window_item_rc()
+        .unwrap()
+        .visit_descendants(|item| {
+            if item
+                .accessible_string_property(AccessibleStringProperty::Label)
+                .as_deref()
+                == Some("Details")
+            {
+                ControlFlow::Break(item.clone())
+            } else {
+                ControlFlow::Continue(())
+            }
+        })
+        .unwrap();
+    let (_, initial_top, _, height) = bounds(&button);
+    let viewport_top = 36.0;
+    let viewport_height = probe.get_viewport_height();
+    assert!(viewport_height >= 60.0 && height > viewport_height);
+    assert!(initial_top > viewport_top + 20.0);
+    let text: slint::SharedString = slint::platform::Key::Tab.into();
+    probe
+        .window()
+        .dispatch_event(slint::platform::WindowEvent::KeyPressed { text: text.clone() });
+    probe
+        .window()
+        .dispatch_event(slint::platform::WindowEvent::KeyReleased { text });
+    settle(probe.window());
+    let focused = inner.focus_item.borrow().upgrade().unwrap();
+    assert_ne!(focused, first);
+    assert!(
+        focused == button
+            || button
+                .visit_descendants(|item| {
+                    if *item == focused {
+                        ControlFlow::Break(())
+                    } else {
+                        ControlFlow::Continue(())
+                    }
+                })
+                .is_some(),
+        "Tab must focus the oversized button"
+    );
+    let (_, top, _, height) = bounds(&button);
+    let viewport_bottom = viewport_top + viewport_height;
+    assert!(
+        top <= viewport_top + 0.1 && top + height >= viewport_bottom - 0.1,
+        "oversized control {top}..{} must cover viewport {viewport_top}..{viewport_bottom}",
+        top + height
+    );
+    probe.hide().unwrap();
+}
+
 fn assert_orphaned_conditional_loses_focus() {
     use slint::private_unstable_api::re_exports::{FocusReason, ItemTreeRc, ItemWeak, TextInput};
 

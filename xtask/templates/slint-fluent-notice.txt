@@ -1,11 +1,11 @@
 
-Slint 1.19.0 Fluent widget graphics (Windows and Linux native styles)
+Slint {slint_version} Fluent widget graphics (Windows and Linux native styles)
 
 Slint Fluent _*.svg resources used by the application widgets
 Copyright © Microsoft Corporation
 https://github.com/microsoft/fluentui-system-icons/blob/main/LICENSE
 MIT License
 Source and attribution metadata:
-https://github.com/slint-ui/slint/blob/e436f546f71481d786cbc2a74316b1be1ef678c1/REUSE.toml
+https://github.com/slint-ui/slint/blob/v{slint_version}/REUSE.toml
 These graphics are embedded unchanged through Slint's Fluent widgets.
 They are third-party artwork, separate from project-owned artwork and its license.

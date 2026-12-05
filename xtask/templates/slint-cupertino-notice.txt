@@ -1,11 +1,11 @@
 
-Slint 1.19.0 Cupertino widget graphics (macOS native style)
+Slint {slint_version} Cupertino widget graphics (macOS native style)
 
 Slint Cupertino _*.svg resources used by the application widgets
 Material Icons <https://github.com/material-icons/material-icons/blob/master/LICENSE>
 Apache License 2.0 (Apache-2.0)
 License: https://www.apache.org/licenses/LICENSE-2.0
 Source and attribution metadata:
-https://github.com/slint-ui/slint/blob/e436f546f71481d786cbc2a74316b1be1ef678c1/REUSE.toml
+https://github.com/slint-ui/slint/blob/v{slint_version}/REUSE.toml
 These graphics are embedded unchanged through Slint's Cupertino widgets.
 They are third-party artwork, separate from project-owned artwork and its license.

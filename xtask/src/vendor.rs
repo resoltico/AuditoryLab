@@ -70,15 +70,63 @@ fn resolved_source(package: &serde_json::Value, version: &str, vendor: &Path) ->
 fn expected_in_product(name: &str, product: &str, target: &str) -> Result<bool> {
     Ok(match name {
         "accesskit_windows" => product == "gui" && target.contains("windows"),
-        "i-slint-core" | "i-slint-backend-winit" | "winit" | "spin_on" => product == "gui",
+        "i-slint-core" | "i-slint-backend-winit" | "winit" => product == "gui",
         "symphonia-codec-aac" | "symphonia-format-riff" => true,
         _ => return Err(format!("missing target/product policy for patch {name}").into()),
     })
 }
 
+fn validate_issue(patch: &toml::Value) -> Result<()> {
+    let issue_number = patch
+        .get("issue")
+        .and_then(toml::Value::as_str)
+        .and_then(|issue| issue.strip_prefix("https://github.com/resoltico/AuditoryLab/issues/"))
+        .filter(|number| {
+            !number.starts_with('0') && number.bytes().all(|digit| digit.is_ascii_digit())
+        })
+        .and_then(|number| number.parse::<u64>().ok());
+    if issue_number.is_none() {
+        let name = patch
+            .get("name")
+            .and_then(toml::Value::as_str)
+            .unwrap_or("<unnamed>");
+        return Err(format!("patch {name} requires an AuditoryLab GitHub issue URL").into());
+    }
+    Ok(())
+}
+
+fn validate_patch_inventory(patches: &[toml::Value], overrides: &toml::Table) -> Result<()> {
+    let mut names = std::collections::BTreeSet::new();
+    for patch in patches {
+        validate_issue(patch)?;
+        let name = patch
+            .get("name")
+            .and_then(toml::Value::as_str)
+            .ok_or("patch name missing")?;
+        if !names.insert(name) {
+            return Err(format!("duplicate vendor record for {name}").into());
+        }
+    }
+    let declared = overrides.keys().map(String::as_str).collect();
+    if names.is_empty() || names != declared {
+        return Err("vendor records must match Cargo.toml's crates.io patch inventory".into());
+    }
+    Ok(())
+}
+
 pub(crate) fn verify() -> Result<()> {
     let record: toml::Table = toml::from_str(&fs::read_to_string("third_party/patches.toml")?)?;
-    let patches = record["patch"].as_array().ok_or("patch records missing")?;
+    let patches = record
+        .get("patch")
+        .and_then(toml::Value::as_array)
+        .ok_or("patch records missing")?;
+    let manifest: toml::Value = toml::from_str(&fs::read_to_string("Cargo.toml")?)?;
+    let overrides = manifest
+        .get("patch")
+        .and_then(|patches| patches.get("crates-io"))
+        .and_then(toml::Value::as_table)
+        .ok_or("crates.io patch declarations missing")?;
+    validate_patch_inventory(patches, overrides)?;
     fs::create_dir_all("target/tmp")?;
     fs::create_dir_all("target/vendor-review")?;
     let scratch = tempfile::tempdir_in("target/tmp")?;
@@ -135,6 +183,10 @@ pub(crate) fn verify() -> Result<()> {
             "Verified {name} {version}: archive, exact reviewed patch, source tree and Cargo source"
         );
     }
+    verify_product_resolution(patches)
+}
+
+fn verify_product_resolution(patches: &[toml::Value]) -> Result<()> {
     for (target, _) in crate::targets::TARGETS {
         for (product, _) in crate::targets::PRODUCTS {
             let package = format!("auditorylab-{product}");
@@ -181,6 +233,38 @@ pub(crate) fn verify() -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn patches_require_a_project_issue_url() {
+        let missing: toml::Value = toml::from_str("name = 'winit'").unwrap();
+        assert!(validate_issue(&missing).is_err());
+        for invalid in [
+            "https://github.com/rust-windowing/winit/issues/4256",
+            "https://github.com/resoltico/AuditoryLab/pull/42",
+            "https://github.com/resoltico/AuditoryLab/issues/0",
+            "https://github.com/resoltico/AuditoryLab/issues/42?redirect=1",
+        ] {
+            let patch: toml::Value =
+                toml::from_str(&format!("name = 'winit'\nissue = '{invalid}'")).unwrap();
+            assert!(validate_issue(&patch).is_err(), "{invalid}");
+        }
+        let valid: toml::Value = toml::from_str(
+            "name = 'winit'\nissue = 'https://github.com/resoltico/AuditoryLab/issues/42'",
+        )
+        .unwrap();
+        validate_issue(&valid).unwrap();
+    }
+    #[test]
+    fn every_cargo_override_requires_one_reviewed_record() {
+        let overrides: toml::Table =
+            toml::from_str("winit = { path = 'third_party/winit' }").unwrap();
+        let patch: toml::Value = toml::from_str(
+            "name = 'winit'\nissue = 'https://github.com/resoltico/AuditoryLab/issues/42'",
+        )
+        .unwrap();
+        validate_patch_inventory(std::slice::from_ref(&patch), &overrides).unwrap();
+        assert!(validate_patch_inventory(&[], &overrides).is_err());
+        assert!(validate_patch_inventory(&[patch.clone(), patch], &overrides).is_err());
+    }
     #[test]
     fn platform_adapters_reach_only_their_native_gui_products() {
         assert!(expected_in_product("accesskit_windows", "gui", "x86_64-pc-windows-msvc").unwrap());

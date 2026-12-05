@@ -1,41 +1,41 @@
 [[patch]]
 name = "i-slint-core"
-version = "1.19.0"
-url = "https://static.crates.io/crates/i-slint-core/i-slint-core-1.19.0.crate"
-sha256 = "9590458a3ba4ad8e66a6b572dbe758cc5d4f84f57e682a097358e4fe0f02b006"
+issue = "https://github.com/resoltico/AuditoryLab/issues/45"
+version = "1.19.1"
+url = "https://static.crates.io/crates/i-slint-core/i-slint-core-1.19.1.crate"
+sha256 = "8764dedbc051cd5813c320dfe91e0c5be99169f171e1385c6fc183ae7e1b90ba"
 
 [[patch]]
 name = "i-slint-backend-winit"
-version = "1.19.0"
-url = "https://static.crates.io/crates/i-slint-backend-winit/i-slint-backend-winit-1.19.0.crate"
-sha256 = "ecb1104c0220c068772ff60912a3dac80b95e1d491d801836256c870245a2162"
+issue = "https://github.com/resoltico/AuditoryLab/issues/47"
+version = "1.19.1"
+url = "https://static.crates.io/crates/i-slint-backend-winit/i-slint-backend-winit-1.19.1.crate"
+sha256 = "2d170c0918bd38f3afd3dcced2056f8741b8652867ab2554d58a47ad870eab09"
 
 [[patch]]
 name = "winit"
+issue = "https://github.com/resoltico/AuditoryLab/issues/47"
 version = "0.30.13"
 url = "https://static.crates.io/crates/winit/winit-0.30.13.crate"
 sha256 = "a6755fa58a9f8350bd1e472d4c3fcc25f824ec358933bba33306d0b63df5978d"
 
 [[patch]]
 name = "symphonia-codec-aac"
+issue = "https://github.com/resoltico/AuditoryLab/issues/50"
 version = "0.6.1"
 url = "https://static.crates.io/crates/symphonia-codec-aac/symphonia-codec-aac-0.6.1.crate"
 sha256 = "f5bf8e39552d34a3c4c98333370e62f48c92456d2e814f273b5c3ad7c4a5f45c"
 
 [[patch]]
 name = "symphonia-format-riff"
+issue = "https://github.com/resoltico/AuditoryLab/issues/51"
 version = "0.6.1"
 url = "https://static.crates.io/crates/symphonia-format-riff/symphonia-format-riff-0.6.1.crate"
 sha256 = "1ff70929083a8c1a5f6cd7c904b6071c7914ad04739b510c2f7239dfc9b7dabe"
 
 [[patch]]
-name = "spin_on"
-version = "0.1.1"
-url = "https://static.crates.io/crates/spin_on/spin_on-0.1.1.crate"
-sha256 = "076e103ed41b9864aa838287efe5f4e3a7a0362dd00671ae62a212e5e4612da2"
-
-[[patch]]
 name = "accesskit_windows"
+issue = "https://github.com/resoltico/AuditoryLab/issues/49"
 version = "0.35.2"
 url = "https://static.crates.io/crates/accesskit_windows/accesskit_windows-0.35.2.crate"
 sha256 = "498668b90da9995302a0055aaecad4756932333da2ddef6baee1c00844c430fc"

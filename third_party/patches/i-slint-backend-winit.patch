@@ -88,15 +88,3 @@
  
          Ok(Backend {
              event_loop_state: Default::default(),
---- a/winitwindowadapter.rs
-+++ b/winitwindowadapter.rs
-@@ -1664,6 +1664,9 @@
-                 } else {
-                     (state.control_key(), state.super_key())
-                 };
-+                #[cfg(target_os = "macos")]
-+                WindowInner::from_pub(self.window()).set_keyboard_modifiers(held);
-+                #[cfg(not(target_os = "macos"))]
-                 WindowInner::from_pub(self.window()).release_modifiers_not_held(held);
-             }
-             WinitWindowEvent::Ime(winit::event::Ime::Preedit(string, preedit_selection)) => {

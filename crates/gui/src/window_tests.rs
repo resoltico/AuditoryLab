@@ -6,7 +6,7 @@ use crate::typography;
 use slint::ComponentHandle;
 use slint::platform::{Key, WindowEvent};
 use slint::private_unstable_api::re_exports::{
-    AccessibleStringProperty, ItemRc, KeyboardModifiers, Orientation, Path, WindowInner,
+    AccessibleStringProperty, ItemRc, Orientation, Path, WindowInner,
 };
 use std::collections::BTreeSet;
 use std::ops::ControlFlow;
@@ -69,12 +69,6 @@ fn text_edit_cursor_scrolls_into_view() {
 fn control_focus_scrolls_into_view() {
     install();
     crate::focus_scroll_tests::assert_control_focus_scrolls_into_view();
-}
-
-#[test]
-fn platform_modifiers_drive_text_shortcuts() {
-    install();
-    assert_platform_modifiers_drive_text_shortcuts();
 }
 
 /// Monitor layout: drawer bounds, focused-window fallback, warnings and
@@ -451,88 +445,6 @@ fn assert_monitor_warning_accessibility(ui: &MainWindow) {
     slint::platform::update_timers_and_animations();
     assert!(find(backend_text).is_none());
     window.hide().unwrap();
-}
-
-fn assert_platform_modifiers_drive_text_shortcuts() {
-    let probe = ModifierProbe::new().unwrap();
-    probe.show().unwrap();
-    modifier_reset(&probe);
-    let inner = WindowInner::from_pub(probe.window());
-    let mut command = KeyboardModifiers::default();
-    command.control = true;
-    inner.set_keyboard_modifiers(KeyboardModifiers::default());
-    modifier_press(&probe, Key::Shift);
-    assert!(
-        probe.get_pressed_shift(),
-        "physical Shift callback precedes its aggregate report"
-    );
-    modifier_release(&probe, Key::Shift);
-    modifier_press(&probe, Key::Control);
-    assert!(probe.get_pressed_control());
-    modifier_release(&probe, Key::Control);
-    modifier_press(&probe, Key::Meta);
-    assert!(probe.get_pressed_meta());
-    modifier_release(&probe, Key::Meta);
-    modifier_press(&probe, Key::Alt);
-    assert!(probe.get_pressed_alt());
-    modifier_release(&probe, Key::Alt);
-    inner.set_keyboard_modifiers(command);
-    modifier_key(&probe, "a");
-    inner.set_keyboard_modifiers(KeyboardModifiers::default());
-    modifier_key(&probe, "x");
-    assert_eq!(
-        probe.get_value(),
-        "x",
-        "flag-only command selects actual TextInput content"
-    );
-    modifier_key(&probe, "a");
-    assert_eq!(
-        probe.get_value(),
-        "xa",
-        "released platform flags cannot stick on plain input"
-    );
-
-    assert_modifier_release_order(&probe, command);
-    let mut all = KeyboardModifiers::default();
-    all.control = true;
-    all.alt = true;
-    all.shift = true;
-    all.meta = true;
-    inner.set_keyboard_modifiers(all);
-    modifier_key(&probe, "b");
-    assert!(
-        probe.get_pressed_control()
-            && probe.get_pressed_alt()
-            && probe.get_pressed_shift()
-            && probe.get_pressed_meta()
-    );
-    modifier_reset(&probe);
-    modifier_key(&probe, "b");
-    assert!(
-        !probe.get_pressed_control()
-            && !probe.get_pressed_alt()
-            && !probe.get_pressed_shift()
-            && !probe.get_pressed_meta(),
-        "focus loss clears aggregate and physical state"
-    );
-
-    #[cfg(target_os = "windows")]
-    {
-        // Clearing aggregate Alt also clears a prior physical AltGr flag.
-        // Otherwise the existing Ctrl+Alt text heuristic would be skipped.
-        modifier_press(&probe, Key::AltGr);
-        inner.set_keyboard_modifiers(KeyboardModifiers::default());
-        let mut control_alt = KeyboardModifiers::default();
-        control_alt.control = true;
-        control_alt.alt = true;
-        inner.set_keyboard_modifiers(control_alt);
-        modifier_key(&probe, "@");
-        assert!(!probe.get_pressed_control() && !probe.get_pressed_alt());
-    }
-    probe
-        .window()
-        .dispatch_event(WindowEvent::WindowActiveChanged(false));
-    probe.hide().unwrap();
 }
 
 fn assert_audio_controls_keep_stop_visible(
@@ -1146,55 +1058,6 @@ fn warning_reveal_warnings(window: &slint::Window) {
     WindowInner::from_pub(window).draw_contents(|_, _| ());
 }
 
-fn modifier_reset(probe: &ModifierProbe) {
-    probe
-        .window()
-        .dispatch_event(WindowEvent::WindowActiveChanged(false));
-    probe
-        .window()
-        .dispatch_event(WindowEvent::WindowActiveChanged(true));
-    probe.invoke_focus_field();
-}
-fn modifier_key(probe: &ModifierProbe, text: impl Into<slint::SharedString>) {
-    let text = text.into();
-    modifier_press(probe, text.clone());
-    modifier_release(probe, text);
-}
-fn modifier_release(probe: &ModifierProbe, text: impl Into<slint::SharedString>) {
-    probe
-        .window()
-        .dispatch_event(WindowEvent::KeyReleased { text: text.into() });
-}
-fn modifier_press(probe: &ModifierProbe, text: impl Into<slint::SharedString>) {
-    probe
-        .window()
-        .dispatch_event(WindowEvent::KeyPressed { text: text.into() });
-}
-slint::slint! {
-    #[edition = "1.19"]
-    export component ModifierProbe inherits Window {
-        width:400px;height:80px;
-        in-out property <string> value:"baseline";
-        out property <bool> pressed-control;
-        out property <bool> pressed-alt;
-        out property <bool> pressed-shift;
-        out property <bool> pressed-meta;
-        out property <bool> released-control;
-        public function focus-field(){field.focus();}
-        field := TextInput {
-            text <=> root.value;
-            key-pressed(e)=>{
-                root.pressed-control=e.modifiers.control;
-                root.pressed-alt=e.modifiers.alt;
-                root.pressed-shift=e.modifiers.shift;
-                root.pressed-meta=e.modifiers.meta;
-                return reject;
-            }
-            key-released(e)=>{root.released-control=e.modifiers.control;return reject;}
-        }
-    }
-}
-
 fn assert_lane_plot(
     lane: &ItemRc,
     size: f32,
@@ -1548,50 +1411,6 @@ fn assert_transient_warning_accessibility(
         );
         assert!(find(backend_text).is_some_and(|item| &item == backend));
     }
-}
-
-fn assert_modifier_release_order(probe: &ModifierProbe, command: KeyboardModifiers) {
-    let inner = WindowInner::from_pub(probe.window());
-    // Without platform reports, preserve the physical left/right tracker.
-    modifier_reset(probe);
-    modifier_press(probe, Key::Control);
-    modifier_press(probe, Key::ControlR);
-    modifier_release(probe, Key::Control);
-    assert!(probe.get_released_control());
-    modifier_release(probe, Key::ControlR);
-    assert!(!probe.get_released_control());
-
-    // Winit can report physical releases before the next aggregate flags.
-    // Keep the last authoritative aggregate until that following report.
-    inner.set_keyboard_modifiers(command);
-    modifier_press(probe, Key::Control);
-    modifier_press(probe, Key::ControlR);
-    modifier_release(probe, Key::Control);
-    assert!(probe.get_released_control());
-    modifier_release(probe, Key::ControlR);
-    assert!(
-        !probe.get_released_control(),
-        "modifier callback retains immediate physical family"
-    );
-    modifier_key(probe, "b");
-    assert!(
-        probe.get_pressed_control(),
-        "ordinary input retains the last platform aggregate"
-    );
-    inner.set_keyboard_modifiers(KeyboardModifiers::default());
-    modifier_key(probe, "b");
-    assert!(!probe.get_pressed_control());
-    inner.set_keyboard_modifiers(command);
-    modifier_press(probe, Key::Control);
-    modifier_press(probe, Key::ControlR);
-    inner.set_keyboard_modifiers(KeyboardModifiers::default());
-    modifier_release(probe, Key::Control);
-    assert!(
-        !probe.get_released_control(),
-        "aggregate false clears both known sides before release"
-    );
-    modifier_release(probe, Key::ControlR);
-    assert!(!probe.get_released_control());
 }
 
 fn diagnose_monitor_focus(root: &ItemRc, focused: &ItemRc, item: &ItemRc) {

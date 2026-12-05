@@ -32,3 +32,12 @@ Required text-range qualification uses Microsoft's [public COM SDK selection API
 Native waits and task-owned cleanup are bounded; CI also limits the outer process. Missing sessions/providers/controls fail rather than skip. Preserve small useful failure evidence and the final ledger, then remove passing task scratch. macOS AppKit repeated Quit with Save/Discard/Cancel is an operator check in an isolated native session; the automated graphical jobs cover Linux and Windows. Record its source identity and actual outcomes before release. Syntax checks and prepared harnesses are not native qualification: CI must exercise the delivered source.
 
 X11 parent qualification obtains the showing main window's nonzero XID independently from the native X server using its exact process ID and title before every chooser request. It parses the first parent argument of each actual portal OpenFile call and requires that exact observed XID; captions, options and unrelated messages cannot substitute. The current native GTK chooser's XID/PID and `WM_TRANSIENT_FOR` are recorded; a published transient must identify that same main XID, while an unavailable property is explicit. Literal empty, zero, foreign and decoy controls run in the fast lint gate. These parser controls do not replace a source-bound native session.
+
+
+## Wayland Details parent
+
+In a nested Sway session, run the debug app with the initialized isolated library used above and set `WAYLAND_DEBUG=client WINIT_UNIX_BACKEND=wayland`. Open Audio Details from the Workbench. Interact with the main window while Details is open. Close and reopen Details and check that it stays above the main window and that main-window input still works. In the client protocol trace, each newly shown Details toplevel must send `xdg_toplevel.set_parent` with the current main toplevel. Record the source identity and trace. The automatic portal check above verifies a separate protocol operation.
+
+## macOS Dock Quit operator check
+
+Start a build with an isolated home and library. Make an unsaved recipe edit. Choose Quit from the app's Dock menu, then Cancel, and verify that the window and edit stay open. Choose Dock Quit again, then Discard, and verify that the process exits. Record the source identity and both outcomes. This exercises AppKit termination through Winit's delegate.

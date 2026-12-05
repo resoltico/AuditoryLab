@@ -136,13 +136,6 @@ jobs:
           path: target/auditorylab-*-source.tar.gz
           if-no-files-found: error
           compression-level: 0
-      - name: Verify patched build executor
-        if: github.event_name != 'schedule'
-        # Cargo 1.99.1 panics when selecting this build-only dependency's tests.
-        # This no_std crate has no dependencies; use the pinned compiler directly.
-        run: |
-          rustc --edition=2018 --test third_party/spin_on/src/lib.rs -o target/debug/spin_on-tests
-          target/debug/spin_on-tests
       - name: Cache cargo-deny
         id: deny-cache
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
