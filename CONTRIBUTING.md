@@ -6,6 +6,12 @@ Before submitting, read the [contribution terms](PROJECT-NOTICE.md#contribution-
 Confirm your agreement using the checkbox in the pull request template. Contributors keep
 their copyright and grant the stated public license and additional commercial licensing rights.
 
+## Merging pull requests
+
+1. Wait for the `required` GitHub Actions check to pass on the pull request. [Required CI rule](https://github.com/resoltico/AuditoryLab/rules/28821187)
+2. Use **Squash and merge** to merge the pull request into `main`.
+3. Delete the merged branch locally and on GitHub if it still exists there.
+
 ## Checks
 
 Keep tool scratch under this checkout’s `target/`:
