@@ -411,3 +411,56 @@ fn cancellation_during_final_numerical_work_refuses_publication() {
     assert!(matches!(result, Err(MeasurementError::Cancelled)));
     assert_eq!(calls.get(), 5);
 }
+
+#[test]
+fn spectral_floor_excludes_weak_peaks_and_keeps_stronger_candidates() {
+    for (power, kept) in [(0.81e-8, false), (1e-8, false), (1.21e-8, true)] {
+        let mut spectrum = Welch::new(1024, 1024.0, false);
+        spectrum.psd[60] = power;
+        spectrum.psd[200] = 1.0;
+        assert_eq!(
+            spectrum
+                .peaks(0.0, 300.0, 12.0)
+                .iter()
+                .any(|peak| (peak.hz - 60.0).abs() < 0.01),
+            kept,
+            "weak bin power {power}"
+        );
+    }
+}
+
+#[test]
+fn spectral_floor_excludes_weak_carrier_bands_and_post_dc_residue() {
+    let n = 1024;
+    for (has_dc, weak, kept) in [
+        (false, 0.00009, false),
+        (false, 0.00011, true),
+        (true, 0.00008, false),
+        (true, 0.00009, true),
+    ] {
+        let mut audio = Welch::new(n, 1024.0, false);
+        audio.buffer.resize(n, 0.0);
+        // Feed hand-specified Fourier bins to exercise carrier admission without
+        // confounding spectral leakage from the test waveform.
+        if has_dc {
+            audio.output[0].re = 1.0;
+            audio.output[1].re = -0.5;
+            audio.output[200].re = weak;
+        } else {
+            audio.output[60].re = weak;
+            audio.output[200].re = 1.0;
+        }
+        let mut bands = EnvelopeBand::ALL.map(|_| Welch::new(64, 1000.0, true));
+        AnalyticEnvelope::new(n).measure(&mut audio, &mut bands);
+        let admitted = bands.map(|band| band.windows > 0);
+        let expected = if has_dc {
+            [kept, false, kept]
+        } else {
+            [true, kept, true]
+        };
+        assert_eq!(
+            admitted, expected,
+            "DC present {has_dc}, weak spectral bin {weak}"
+        );
+    }
+}

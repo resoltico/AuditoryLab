@@ -6,6 +6,13 @@ use auditorylab_app::workspace::monitor::MonitorWarning;
 use auditorylab_app::workspace::monitor::OutputMonitorState;
 use auditorylab_app::workspace::monitor::WaveformCapture;
 use auditorylab_app::workspace::monitor::WaveformScale;
+/// Axis label for a live or retained capture, or the full-scale empty plot.
+pub fn waveform_axis_label(capture: Option<&WaveformCapture>) -> String {
+    use auditorylab_app::workspace::monitor::FULL_SCALE_LIMIT;
+
+    crate::numbers::axis_limit(capture.map_or(FULL_SCALE_LIMIT, WaveformCapture::limit))
+}
+
 /// Wording for the captured `WaveformCapture` data.
 /// Concise label derived only from this captured window, never current navigation.
 pub fn waveform_capture_label(value: &WaveformCapture, frozen: bool, ended: bool) -> String {

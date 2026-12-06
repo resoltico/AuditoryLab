@@ -6,6 +6,10 @@
 - On Windows, the installer warns when a different executable wins on PATH and gives the full path to the installed copy. [Install guide](docs/INSTALL.md#troubleshooting)
 - URL handling uses a dependency fix for origin calculation. [Advisory](https://rustsec.org/advisories/RUSTSEC-2026-0592.html)
 - ZIP packaging picks up dependency fixes, and the updated cargo-deny continues to check transitive dependencies for advisories.
+- Desktop recording analysis shows each low-tone result once, with a bar for measured values and separate listener-specific interpretation.
+- Recording analysis labels the mono spectrum trace and explains undefined energy shares when the measured spectrum has no power.
+- Stereo recording spectra use a solid left trace and a wider dashed right trace so both are identifiable where they overlap.
+- Output monitor time labels appear only while a waveform capture is available.
 - The desktop Edit menu offers Redo for changes in text fields.
 - Desktop uses Slint 1.19.1. Tabbing into Sound notes leaves existing text unselected, and parts of aligned text no longer draw one pixel off.
 

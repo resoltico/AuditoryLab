@@ -194,7 +194,7 @@ fn spectrum_limits_use_core_thresholds_and_print_channel_counts_in_english() {
                 .lines()
                 .any(|line| line == format!("1000 Hz · {count}"))
         );
-        let peak_db = 10.0 * MINIMUM_PEAK_RELATIVE_POWER.log10();
+        let peak_db = 10.0 * MINIMUM_RELATIVE_SPECTRAL_POWER.log10();
         let envelope_db = 10.0 * analyzed.minimum_envelope_relative_power.log10();
         assert!(
             text.limits
@@ -214,4 +214,58 @@ fn spectrum_limits_use_core_thresholds_and_print_channel_counts_in_english() {
                 .all(|point| { (point.dbfs_per_hz - SPECTRUM_PSD_FLOOR).abs() < f64::EPSILON })
         );
     }
+}
+
+#[test]
+fn recording_wording_distinguishes_undefined_energy_from_measured_zero() {
+    use auditorylab_core::measurement::{EnergyShare, test_support::with_energy_shares};
+
+    let mut measurement = Measurement::new(1024, 1, 2048).unwrap();
+    // A first-frame sample contributes to the peak but the Hann endpoint
+    // gives it no weight in this two-second spectrum.
+    measurement.push(&[0.5]).unwrap();
+    for _ in 1..2048 {
+        measurement.push(&[0.0]).unwrap();
+    }
+    let samples = measurement.finish(&|| false).unwrap();
+    assert!(samples.stereo.peak_dbfs[0].is_some());
+    let undefined = findings(&samples, Some(60.0));
+    assert!(
+        undefined.summary.lines().any(|line| {
+            line == "The energy share below 50 Hz in Mono is undefined because the measured spectrum has no power."
+        }),
+        "{}",
+        undefined.summary
+    );
+    assert_eq!(
+        undefined.low_tones.interpretation,
+        "The energy share in Mono below the lowest tone you reported hearing (60 Hz) is undefined because the measured spectrum has no power."
+    );
+    assert_eq!(
+        undefined.low_tones.rows[0].label,
+        "Mono · below 50 Hz: undefined (no measured spectral power)"
+    );
+
+    let measured = with_energy_shares(
+        samples,
+        [50.0, 60.0]
+            .into_iter()
+            .map(|below_hz| EnergyShare {
+                channel: 0,
+                below_hz,
+                fraction: Some(0.0),
+            })
+            .collect(),
+    );
+    let zero = findings(&measured, Some(60.0));
+    assert!(
+        zero.summary
+            .lines()
+            .any(|line| line == "0.0% of the energy in Mono is below 50 Hz.")
+    );
+    assert_eq!(
+        zero.low_tones.interpretation,
+        "0.0% of this recording's energy in Mono is below the lowest tone you reported hearing (60 Hz)."
+    );
+    assert_eq!(zero.low_tones.rows[0].label, "Mono · below 50 Hz: 0.0%");
 }

@@ -2,19 +2,37 @@
 use super::*;
 
 fn silence_file(path: &std::path::Path, rate: u32) {
-    use std::io::Write;
-    let bytes = rate * 6 * 2;
-    let mut file = std::fs::File::create(path).unwrap();
+    pcm_file(path, rate, |_| [0]);
+}
+
+pub(super) fn pcm_file<const CHANNELS: usize>(
+    path: &std::path::Path,
+    rate: u32,
+    samples: impl Fn(u32) -> [i16; CHANNELS],
+) {
+    use std::io::{BufWriter, Write};
+    let channels = u16::try_from(CHANNELS).unwrap();
+    let frames = rate * 6;
+    let bytes = frames * 2 * u32::from(channels);
+    let mut file = BufWriter::new(std::fs::File::create(path).unwrap());
     file.write_all(b"RIFF").unwrap();
     file.write_all(&(36 + bytes).to_le_bytes()).unwrap();
-    file.write_all(b"WAVEfmt \x10\0\0\0\x01\0\x01\0").unwrap();
+    file.write_all(b"WAVEfmt \x10\0\0\0\x01\0").unwrap();
+    file.write_all(&channels.to_le_bytes()).unwrap();
     file.write_all(&rate.to_le_bytes()).unwrap();
-    file.write_all(&(rate * 2).to_le_bytes()).unwrap();
-    file.write_all(b"\x02\0\x10\0data").unwrap();
+    file.write_all(&(rate * 2 * u32::from(channels)).to_le_bytes())
+        .unwrap();
+    file.write_all(&(channels * 2).to_le_bytes()).unwrap();
+    file.write_all(b"\x10\0data").unwrap();
     file.write_all(&bytes.to_le_bytes()).unwrap();
-    file.set_len(u64::from(bytes) + 44).unwrap();
+    for frame in 0..frames {
+        for sample in samples(frame) {
+            file.write_all(&sample.to_le_bytes()).unwrap();
+        }
+    }
+    file.flush().unwrap();
 }
-fn open(h: &Harness, path: &std::path::Path) {
+pub(super) fn open(h: &Harness, path: &std::path::Path) {
     h.ui().invoke_open_recording();
     let [Request::Path(prompt, PathPurpose::OpenRecording, None)] = h.take()[..] else {
         panic!("actual production open request")
@@ -25,7 +43,7 @@ fn open(h: &Harness, path: &std::path::Path) {
     h.settle();
 }
 #[test]
-fn analysis_window_owner_drives_desktop_hint_and_chart_uses_core_scale() {
+fn recording_wording_legend_and_window_hint_follow_analysis() {
     use auditorylab_app::core::measurement::{SPECTRUM_CHART_RANGE_HZ, SPECTRUM_PSD_FLOOR};
     use auditorylab_app::recording::AnalysisOptions;
 
@@ -62,7 +80,9 @@ fn analysis_window_owner_drives_desktop_hint_and_chart_uses_core_scale() {
     h.wait_for_files();
     h.settle();
     let [low, high] = SPECTRUM_CHART_RANGE_HZ;
-    let title = format!("Spectrum · {low}–{high} Hz (log scale) · left blue, right orange");
+    let title = format!("Spectrum · {low}–{high} Hz (log scale) · mono trace in blue");
+    assert!(ui.get_recording_findings().right_trace.is_empty());
+    assert_eq!(spectrum_paths(&h).len(), 1);
     let spectrum = reveal_scrolled_control(&h, &title, "Recording content");
     assert_eq!(
         spectrum
@@ -79,6 +99,121 @@ fn analysis_window_owner_drives_desktop_hint_and_chart_uses_core_scale() {
     assert_eq!(
         terms.get_caption_spectrum_density(),
         format!("PSD · 0 dBFS/Hz at top · {SPECTRUM_PSD_FLOOR:.0} dBFS/Hz at bottom")
+    );
+
+    let stereo = dir.path().join("stereo.wav");
+    pcm_file(&stereo, 4_000, |_| [0, 0]);
+    open(&h, &stereo);
+    ui.invoke_analyze_recording("0".into(), "2".into());
+    h.wait_for_files();
+    h.settle();
+    assert!(!ui.get_recording_findings().right_trace.is_empty());
+    let title =
+        format!("Spectrum · {low}–{high} Hz (log scale) · left solid blue, right dashed orange");
+    let spectrum = reveal_scrolled_control(&h, &title, "Recording content");
+    assert_eq!(
+        spectrum
+            .accessible_string_property(AccessibleStringProperty::Label)
+            .as_deref(),
+        Some(title.as_str())
+    );
+}
+
+fn spectrum_paths(h: &Harness) -> Vec<ItemRc> {
+    use slint::private_unstable_api::re_exports::Path;
+
+    let mut paths = Vec::new();
+    labelled(h.ui(), "Recording content").visit_descendants(|item| {
+        if item.downcast::<Path>().is_some() {
+            paths.push(item.clone());
+        }
+        ControlFlow::<()>::Continue(())
+    });
+    paths
+}
+
+pub(super) fn coincident_spectrum(h: &Harness, path: &std::path::Path) -> Vec<ItemRc> {
+    use slint::private_unstable_api::re_exports::ColorScheme;
+
+    let ui = h.ui();
+    WindowInner::from_pub(ui.window())
+        .context()
+        .set_color_scheme(ColorScheme::Light);
+    ui.set_monitor_open(false);
+    ui.invoke_tab_changed(3);
+    ui.set_ui_size(13.0);
+    ui.window().set_size(slint::PhysicalSize::new(1280, 1150));
+    // The same impulse well inside the window supplies coincident, nearly flat spectra.
+    pcm_file(
+        path,
+        8_000,
+        |frame| if frame == 4000 { [8_000; 2] } else { [0; 2] },
+    );
+    open(h, path);
+    ui.invoke_analyze_recording("0".into(), "2".into());
+    h.wait_for_files();
+    h.settle();
+    let findings = ui.get_recording_findings();
+    assert_ne!(findings.left_trace, "");
+    assert_eq!(findings.left_trace, findings.right_trace);
+    let density = ui
+        .global::<crate::generated::Terms>()
+        .get_caption_spectrum_density();
+    reveal_scrolled_control(h, &density, "Recording content");
+
+    spectrum_paths(h)
+}
+
+#[test]
+#[expect(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "The fully visible chart rectangle has non-negative pixel coordinates"
+)]
+fn coincident_stereo_spectrum_retains_both_strokes_in_monochrome() {
+    let directory = tempfile::tempdir().unwrap();
+    let h = Harness::new();
+    let ui = h.ui();
+    let paths = coincident_spectrum(&h, &directory.path().join("coincident.wav"));
+    assert_eq!(paths.len(), 2);
+    let chart = &paths[0];
+    let origin = chart.map_to_native_window(chart.geometry().origin);
+    let size = chart.geometry().size;
+    let scale = ui.window().scale_factor();
+    let x = (origin.x * scale).ceil() as usize;
+    let y = (origin.y * scale).ceil() as usize;
+    let width = (size.width * scale).floor() as usize;
+    let height = (size.height * scale).floor() as usize;
+    let pixels = ui.window().take_snapshot().unwrap();
+    let stride = usize::try_from(pixels.width()).unwrap();
+    assert!(x + width <= stride);
+    assert!(y + height <= usize::try_from(pixels.height()).unwrap());
+    // Ignore path endpoints. The center of every column should retain the left stroke.
+    let thickness = (x + 16..x + width - 16)
+        .map(|column| {
+            (y..y + height)
+                .filter(|row| {
+                    let pixel = pixels.as_slice()[row * stride + column];
+                    // Map both colors to the same ink on the light chart background.
+                    u16::from(pixel.r) + u16::from(pixel.g) + u16::from(pixel.b) < 3 * 190
+                })
+                .count()
+        })
+        .collect::<Vec<_>>();
+    let thin = *thickness.iter().min().unwrap();
+    let thick = *thickness.iter().max().unwrap();
+    assert!(
+        thin > 0,
+        "the solid trace should survive in the right trace's gaps"
+    );
+    assert!(
+        thick >= thin + 2
+            && thickness
+                .windows(2)
+                .filter(|pair| pair[0] != pair[1])
+                .count()
+                > 8,
+        "coincident paths need repeated narrow and wide strokes in monochrome, got {thin}..={thick} pixels"
     );
 }
 

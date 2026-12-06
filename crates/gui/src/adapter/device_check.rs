@@ -99,17 +99,20 @@ impl SlintAdapter {
             tones: read_only(&f.tones),
             ears: read_only(&f.ears),
             pulsing: read_only(&f.pulsing),
-            low_tones: read_only(&f.low_tones),
+            low_tone_interpretation: read_only(&f.low_tones.interpretation),
             stereo: read_only(&f.stereo),
             limits: read_only(&f.limits),
             left_trace: spectrum_path(analysis.spectrum.first()).into(),
             right_trace: spectrum_path(analysis.spectrum.get(1)).into(),
         });
-        let bars = recording_text::energy_rows(analysis.samples())
-            .map(|share| crate::generated::RecordingEnergy {
-                label: recording_text::energy_row(share, analysis.channels).into(),
-                defined: share.fraction.is_some(),
-                fraction: f32_value(share.fraction.unwrap_or(0.0)),
+        let bars = f
+            .low_tones
+            .rows
+            .into_iter()
+            .map(|row| crate::generated::RecordingEnergy {
+                label: row.label.into(),
+                defined: row.fraction.is_some(),
+                fraction: f32_value(row.fraction.unwrap_or(0.0)),
             })
             .collect::<Vec<_>>();
         ui.set_recording_energy(ModelRc::new(VecModel::from(bars)));

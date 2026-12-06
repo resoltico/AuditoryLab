@@ -469,6 +469,14 @@ impl SlintAdapter {
             (None, None) => false,
             _ => true,
         };
+        if changed || ui.get_scale_label().is_empty() {
+            ui.set_scale_label(
+                auditorylab_presentation::workspace::monitor::waveform_axis_label(
+                    output.capture.as_deref(),
+                )
+                .into(),
+            );
+        }
         if changed {
             // Paths are rebuilt only for another capture, never for
             // receipt age or other telemetry.
@@ -479,13 +487,6 @@ impl SlintAdapter {
                 let [left, right] = scope::paths(capture.bins(), capture.limit());
                 ui.set_left_path(left.into());
                 ui.set_right_path(right.into());
-                ui.set_scale_label(
-                    auditorylab_presentation::numbers::format(
-                        NumberStyle::AxisLimit,
-                        capture.limit(),
-                    )
-                    .into(),
-                );
                 ui.set_capture_duration(
                     auditorylab_presentation::numbers::format(
                         NumberStyle::CapturedMilliseconds,
@@ -496,6 +497,7 @@ impl SlintAdapter {
             } else {
                 ui.set_left_path(SharedString::new());
                 ui.set_right_path(SharedString::new());
+                ui.set_capture_duration(SharedString::new());
             }
             *self.capture.borrow_mut() = output.capture;
         }
