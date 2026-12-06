@@ -53,7 +53,7 @@ export component RecordingsPane inherits Rectangle {
 
     recordings-scroll := ScrollView {
         accessible-role: tab-panel;
-        accessible-label: "Recording content";
+        accessible-label: Terms.caption-recording-content;
         content-width: self.visible-width;
         width: parent.width;
         height: parent.height;
@@ -82,7 +82,7 @@ export component RecordingsPane inherits Rectangle {
                 alignment: start;
 
                 Button {
-                    text: Actions.open-recording.label + "…";
+                    text: Actions.open-recording.label + Terms.caption-ellipsis;
                     enabled: Actions.open-recording.enabled;
                     triggered => { root.open-recording(); }
                 }
@@ -148,16 +148,16 @@ export component RecordingsPane inherits Rectangle {
                 spacing: 8px;
 
                 Text {
-                    text: "Start and at-most length in whole seconds (blank: 0 and 600)";
+                    text: Terms.caption-analysis-window-hint;
                     wrap: word-wrap;
                     min-width: 0px;
                     accessible-role: text;
                 }
 
                 window-start := LineEdit {
-                    placeholder-text: "0";
+                    placeholder-text: Terms.caption-analysis-start-default;
                     enabled: !root.analyzing;
-                    accessible-label: "Absolute analysis start in seconds";
+                    accessible-label: Terms.caption-analysis-start;
                 }
 
                 if root.input-error != "": Text {
@@ -166,9 +166,9 @@ export component RecordingsPane inherits Rectangle {
                     accessible-role: text;
                 }
                 seconds := LineEdit {
-                    placeholder-text: "600";
+                    placeholder-text: Terms.caption-analysis-length-default;
                     enabled: !root.analyzing;
-                    accessible-label: "Analysis window length in seconds";
+                    accessible-label: Terms.caption-analysis-length;
                 }
 
                 HorizontalLayout {
@@ -182,7 +182,7 @@ export component RecordingsPane inherits Rectangle {
                     }
 
                     Button {
-                        text: "Cancel analysis";
+                        text: Terms.caption-cancel-analysis;
                         enabled: root.analyzing;
                         triggered => { root.cancel-analysis(); }
                     }
@@ -204,26 +204,26 @@ export component RecordingsPane inherits Rectangle {
                 accessible-role: text;
             }
             if root.has-analysis: FindingSection {
-                title: "Recording";
+                title: Terms.caption-recording;
                 content: root.findings.facts;
                 ui-size: root.ui-size;
             }
 
             if root.has-analysis: FindingSection {
-                title: "Summary";
+                title: Terms.caption-analysis-summary;
                 content: root.findings.summary;
                 ui-size: root.ui-size;
             }
 
             if root.has-analysis: Section {
-                title: "Tones";
+                title: Terms.caption-analysis-tones;
                 ui-size: root.ui-size;
 
                 VerticalLayout {
                     spacing: 8px;
 
                     Text {
-                        text: "Spectrum · 20–2000 Hz (log scale) · left blue, right orange";
+                        text: Terms.caption-spectrum-title + Terms.caption-spectrum-channel-colors;
                         wrap: word-wrap;
                         min-width: 0px;
                         accessible-role: text;
@@ -237,7 +237,7 @@ export component RecordingsPane inherits Rectangle {
                             width: parent.width;
                             height: parent.height;
                             viewbox-width: 1000;
-                            viewbox-height: 160;
+                            viewbox-height: 1000;
                             fit: fill;
                             commands: root.findings.left-trace;
                             stroke: #4e8fe8;
@@ -248,7 +248,7 @@ export component RecordingsPane inherits Rectangle {
                             width: parent.width;
                             height: parent.height;
                             viewbox-width: 1000;
-                            viewbox-height: 160;
+                            viewbox-height: 1000;
                             fit: fill;
                             commands: root.findings.right-trace;
                             stroke: #e58a45;
@@ -258,7 +258,7 @@ export component RecordingsPane inherits Rectangle {
 
                     HorizontalLayout {
                         Text {
-                            text: "20 Hz";
+                            text: Terms.caption-spectrum-low;
                         }
 
                         Rectangle {
@@ -266,7 +266,7 @@ export component RecordingsPane inherits Rectangle {
                         }
 
                         Text {
-                            text: "200 Hz";
+                            text: Terms.caption-spectrum-center;
                         }
 
                         Rectangle {
@@ -274,12 +274,12 @@ export component RecordingsPane inherits Rectangle {
                         }
 
                         Text {
-                            text: "2000 Hz";
+                            text: Terms.caption-spectrum-high;
                         }
                     }
 
                     Text {
-                        text: "PSD · 0 dBFS/Hz at top · −160 dBFS/Hz at bottom";
+                        text: Terms.caption-spectrum-density;
                         wrap: word-wrap;
                         min-width: 0px;
                     }
@@ -294,19 +294,19 @@ export component RecordingsPane inherits Rectangle {
             }
 
             if root.has-analysis: FindingSection {
-                title: "Left versus right";
+                title: Terms.caption-analysis-ears;
                 content: root.findings.ears;
                 ui-size: root.ui-size;
             }
 
             if root.has-analysis: FindingSection {
-                title: "Pulsing";
+                title: Terms.caption-analysis-pulsing;
                 content: root.findings.pulsing;
                 ui-size: root.ui-size;
             }
 
             if root.has-analysis: Section {
-                title: "Low tones";
+                title: Terms.caption-analysis-low-tones;
                 ui-size: root.ui-size;
 
                 VerticalLayout {
@@ -341,13 +341,13 @@ export component RecordingsPane inherits Rectangle {
             }
 
             if root.has-analysis: FindingSection {
-                title: "Stereo and level";
+                title: Terms.caption-analysis-stereo;
                 content: root.findings.stereo;
                 ui-size: root.ui-size;
             }
 
             if root.has-analysis: FindingSection {
-                title: "Limits";
+                title: Terms.caption-analysis-limits;
                 content: root.findings.limits;
                 ui-size: root.ui-size;
             }

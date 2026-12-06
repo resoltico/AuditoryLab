@@ -122,13 +122,11 @@ lto = "thin"
 codegen-units = 1
 strip = true
 
-# Preserve accessibility, focus, modeless windows and termination.
+# Maintained overrides and removal checks are documented in third_party/README.md.
 [patch.crates-io]
 accesskit_windows = { path = "third_party/accesskit_windows" }
 i-slint-core = { path = "third_party/i-slint-core" }
 i-slint-backend-winit = { path = "third_party/i-slint-backend-winit" }
 winit = { path = "third_party/winit" }
-# Reject unsupported AAC profiles and SBR before reporting incomplete decoded audio.
 symphonia-codec-aac = { path = "third_party/symphonia-codec-aac" }
-
 symphonia-format-riff = { path = "third_party/symphonia-format-riff" }

@@ -76,21 +76,35 @@ fn expected_in_product(name: &str, product: &str, target: &str) -> Result<bool> 
     })
 }
 
-fn validate_issue(patch: &toml::Value) -> Result<()> {
-    let issue_number = patch
-        .get("issue")
+// Each maintained override must link to distinct issue records in this project.
+fn validate_issues(patch: &toml::Value) -> Result<()> {
+    let name = patch
+        .get("name")
         .and_then(toml::Value::as_str)
-        .and_then(|issue| issue.strip_prefix("https://github.com/resoltico/AuditoryLab/issues/"))
-        .filter(|number| {
-            !number.starts_with('0') && number.bytes().all(|digit| digit.is_ascii_digit())
-        })
-        .and_then(|number| number.parse::<u64>().ok());
-    if issue_number.is_none() {
-        let name = patch
-            .get("name")
-            .and_then(toml::Value::as_str)
-            .unwrap_or("<unnamed>");
-        return Err(format!("patch {name} requires an AuditoryLab GitHub issue URL").into());
+        .unwrap_or("<unnamed>");
+    let issues = patch
+        .get("issues")
+        .and_then(toml::Value::as_array)
+        .filter(|issues| !issues.is_empty())
+        .ok_or_else(|| format!("patch {name} requires a nonempty issues array"))?;
+    if patch.get("issue").is_some() {
+        return Err(format!("patch {name} must use issues, not issue").into());
+    }
+    let mut numbers = std::collections::BTreeSet::new();
+    for issue in issues {
+        let number = issue
+            .as_str()
+            .and_then(|url| url.strip_prefix("https://github.com/resoltico/AuditoryLab/issues/"))
+            .filter(|number| {
+                !number.starts_with('0') && number.bytes().all(|digit| digit.is_ascii_digit())
+            })
+            .and_then(|number| number.parse::<u64>().ok())
+            .ok_or_else(|| {
+                format!("patch {name} has an invalid AuditoryLab GitHub issue URL: {issue}")
+            })?;
+        if !numbers.insert(number) {
+            return Err(format!("patch {name} lists issue #{number} more than once").into());
+        }
     }
     Ok(())
 }
@@ -98,7 +112,7 @@ fn validate_issue(patch: &toml::Value) -> Result<()> {
 fn validate_patch_inventory(patches: &[toml::Value], overrides: &toml::Table) -> Result<()> {
     let mut names = std::collections::BTreeSet::new();
     for patch in patches {
-        validate_issue(patch)?;
+        validate_issues(patch)?;
         let name = patch
             .get("name")
             .and_then(toml::Value::as_str)
@@ -234,31 +248,49 @@ fn verify_product_resolution(patches: &[toml::Value]) -> Result<()> {
 mod tests {
     use super::*;
     #[test]
-    fn patches_require_a_project_issue_url() {
-        let missing: toml::Value = toml::from_str("name = 'winit'").unwrap();
-        assert!(validate_issue(&missing).is_err());
+    fn patches_require_distinct_project_issue_urls() {
+        const PROJECT: &str = "https://github.com/resoltico/AuditoryLab/issues/";
+        let check = |fields: &str| {
+            let patch = toml::from_str(&format!("name = 'winit'\n{fields}")).unwrap();
+            validate_issues(&patch)
+        };
+        let valid = format!("issues = ['{PROJECT}42', '{PROJECT}43']");
+        check(&valid).unwrap();
+        for fields in ["", "issues = []", &format!("issue = '{PROJECT}42'")] {
+            assert!(
+                check(fields)
+                    .unwrap_err()
+                    .to_string()
+                    .contains("nonempty issues array")
+            );
+        }
+        assert!(check(&format!("{valid}\nissue = '{PROJECT}42'")).is_err());
+        assert!(
+            check(&format!("issues = ['{PROJECT}42', '{PROJECT}42']"))
+                .unwrap_err()
+                .to_string()
+                .contains("#42 more than once")
+        );
         for invalid in [
             "https://github.com/rust-windowing/winit/issues/4256",
             "https://github.com/resoltico/AuditoryLab/pull/42",
             "https://github.com/resoltico/AuditoryLab/issues/0",
             "https://github.com/resoltico/AuditoryLab/issues/42?redirect=1",
         ] {
-            let patch: toml::Value =
-                toml::from_str(&format!("name = 'winit'\nissue = '{invalid}'")).unwrap();
-            assert!(validate_issue(&patch).is_err(), "{invalid}");
+            assert!(
+                check(&format!("issues = ['{PROJECT}42', '{invalid}']"))
+                    .unwrap_err()
+                    .to_string()
+                    .contains("invalid AuditoryLab GitHub issue URL")
+            );
         }
-        let valid: toml::Value = toml::from_str(
-            "name = 'winit'\nissue = 'https://github.com/resoltico/AuditoryLab/issues/42'",
-        )
-        .unwrap();
-        validate_issue(&valid).unwrap();
     }
     #[test]
     fn every_cargo_override_requires_one_reviewed_record() {
         let overrides: toml::Table =
             toml::from_str("winit = { path = 'third_party/winit' }").unwrap();
         let patch: toml::Value = toml::from_str(
-            "name = 'winit'\nissue = 'https://github.com/resoltico/AuditoryLab/issues/42'",
+            "name = 'winit'\nissues = ['https://github.com/resoltico/AuditoryLab/issues/42']",
         )
         .unwrap();
         validate_patch_inventory(std::slice::from_ref(&patch), &overrides).unwrap();

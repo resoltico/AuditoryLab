@@ -6,7 +6,7 @@ use std::path::Path;
 pub(super) fn analyze(
     path: &Path,
     format: ReadFormat,
-    seconds: Option<u32>,
+    seconds: u32,
     start: u32,
 ) -> Result<(), CliError> {
     let cancel = auditorylab_app::job::Cancel::default();
@@ -19,7 +19,7 @@ pub(super) fn analyze(
                 path,
                 auditorylab_app::recording::AnalysisOptions {
                     start_seconds: start,
-                    seconds,
+                    seconds: Some(seconds),
                 },
                 &cancel,
                 &progress,
@@ -76,7 +76,7 @@ pub(super) fn analyze(
 pub(super) fn parse_duration(text: &str) -> Result<u32, String> {
     use auditorylab_presentation::Explain;
     auditorylab_app::recording::AnalysisOptions::from_text("", text)
-        .map(|options| options.seconds.unwrap_or(600))
+        .map(auditorylab_app::recording::AnalysisOptions::effective_seconds)
         .map_err(|error| error.explain())
 }
 pub(super) fn parse_start(text: &str) -> Result<u32, String> {

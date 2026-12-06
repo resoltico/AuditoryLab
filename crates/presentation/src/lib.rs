@@ -6,6 +6,7 @@ pub mod errors;
 pub mod learning;
 pub mod library;
 pub mod numbers;
+mod plural;
 pub mod recipe;
 pub mod recording;
 pub mod report;
@@ -59,3 +60,5 @@ pub use workspace::{DesktopDiagnostics, recipe_exported, retained_stage};
 mod application_tests;
 #[cfg(test)]
 mod listener_text_tests;
+#[cfg(test)]
+mod wording_tests;

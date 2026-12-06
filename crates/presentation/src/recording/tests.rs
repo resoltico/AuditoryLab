@@ -1,5 +1,6 @@
 use super::*;
-use auditorylab_app::recording::Analysis;
+use crate::Explain;
+use auditorylab_app::recording::{Analysis, RecordingError};
 use auditorylab_core::measurement::{EarDifference, Measurement, SampleAnalysis};
 
 fn silence(channels: usize) -> SampleAnalysis {
@@ -162,4 +163,55 @@ fn candidate_overview_preserves_distinct_empty_states_and_never_lists_representa
         .cloned()
         .collect();
     assert!(ear_overview(&facts).len() < small + 10);
+}
+
+#[test]
+fn analysis_window_owner_drives_refusal_message() {
+    let min = AnalysisOptions::MIN_SECONDS;
+    let max = AnalysisOptions::MAX_SECONDS;
+    let start = AnalysisOptions::DEFAULT_START_SECONDS;
+    let end = AnalysisOptions::MAX_START_SECONDS;
+    let default = AnalysisOptions::DEFAULT_SECONDS;
+    let message = AnalysisOptions::from_text("", &(min - 1).to_string())
+        .unwrap_err()
+        .explain();
+    assert_eq!(
+        message,
+        format!(
+            "analysis needs unsigned whole seconds: start {start}–{end}, duration {min}–{max} (blank: {default})"
+        )
+    );
+    assert_eq!(RecordingError::InvalidWindow.explain(), message);
+}
+
+#[test]
+fn spectrum_limits_use_core_thresholds_and_print_channel_counts_in_english() {
+    for (channels, count) in [(1, "1 channel"), (2, "2 channels")] {
+        let analyzed = silence(channels);
+        let text = findings(&analyzed, None);
+        assert!(
+            text.facts
+                .lines()
+                .any(|line| line == format!("1000 Hz · {count}"))
+        );
+        let peak_db = 10.0 * MINIMUM_PEAK_RELATIVE_POWER.log10();
+        let envelope_db = 10.0 * analyzed.minimum_envelope_relative_power.log10();
+        assert!(
+            text.limits
+                .contains(&format!("Peaks at or below {peak_db:.0} dB"))
+        );
+        assert!(
+            text.limits
+                .contains(&format!("Envelope peaks below {envelope_db:.0} dB"))
+        );
+        assert!(!text.limits.contains('\u{2212}'));
+        assert_ne!(analyzed.spectrum[0], []);
+        assert!(
+            analyzed
+                .spectrum
+                .iter()
+                .flatten()
+                .all(|point| { (point.dbfs_per_hz - SPECTRUM_PSD_FLOOR).abs() < f64::EPSILON })
+        );
+    }
 }

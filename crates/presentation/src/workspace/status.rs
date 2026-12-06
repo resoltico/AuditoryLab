@@ -327,17 +327,20 @@ pub fn save_feedback_description(value: &SaveFeedback) -> String {
 }
 
 pub fn inventory_status_description(value: &InventoryStatus) -> String {
-    let saved = if value.count == 1 {
-        "1 saved sound".to_owned()
-    } else {
-        format!("{} saved sounds", value.count)
-    };
+    let count = value.count;
     let mut text = if value.not_initialized {
         "Not set up yet; nothing has been saved here".to_owned()
-    } else if value.complete {
-        saved
     } else {
-        format!("{saved} read; some could not be read. Press Refresh before changing them.")
+        match (crate::plural::Cardinal::english(count), value.complete) {
+            (crate::plural::Cardinal::One, true) => format!("{count} saved sound"),
+            (crate::plural::Cardinal::Other, true) => format!("{count} saved sounds"),
+            (crate::plural::Cardinal::One, false) => format!(
+                "{count} saved sound read; some could not be read. Press Refresh before changing them."
+            ),
+            (crate::plural::Cardinal::Other, false) => format!(
+                "{count} saved sounds read; some could not be read. Press Refresh before changing them."
+            ),
+        }
     };
     for problem in &value.diagnostics {
         let _ = write!(

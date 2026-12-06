@@ -1,9 +1,69 @@
 //! An opened recording's identity, as text.
-use auditorylab_app::recording::RecordingFile;
-use auditorylab_core::measurement::EnvelopeBand;
+use crate::plural::Cardinal;
+use auditorylab_app::recording::{AnalysisOptions, RecordingFile};
+use auditorylab_core::measurement::{
+    EnvelopeBand, MINIMUM_PEAK_RELATIVE_POWER, SPECTRUM_CHART_RANGE_HZ, SPECTRUM_PSD_FLOOR,
+};
 
 const PULSING_ATTRIBUTION_LIMIT: &str =
     "Beating/modulation labels describe spectral patterns, not creator intent.";
+
+/// Describe the accepted whole-second fields and implicit duration.
+pub(crate) fn invalid_window() -> String {
+    format!(
+        "analysis needs unsigned whole seconds: start {start}–{end}, duration {min}–{max} (blank: {duration})",
+        start = AnalysisOptions::DEFAULT_START_SECONDS,
+        end = AnalysisOptions::MAX_START_SECONDS,
+        min = AnalysisOptions::MIN_SECONDS,
+        max = AnalysisOptions::MAX_SECONDS,
+        duration = AnalysisOptions::DEFAULT_SECONDS,
+    )
+}
+
+/// Desktop hint for blank fields.
+pub fn window_hint() -> String {
+    format!(
+        "Start and at-most length in whole seconds (blank: {start} and {duration})",
+        start = AnalysisOptions::DEFAULT_START_SECONDS,
+        duration = AnalysisOptions::DEFAULT_SECONDS,
+    )
+}
+
+/// Help for the duration field. The command grammar renders its default.
+pub fn duration_help() -> String {
+    format!(
+        "Measure at most this many seconds (maximum {max})",
+        max = AnalysisOptions::MAX_SECONDS,
+    )
+}
+
+/// Cancel the running recording measurement.
+pub const CANCEL_ANALYSIS: &str = "Cancel analysis";
+/// Headings shared by the desktop and terminal reports.
+pub const RECORDING: &str = "Recording";
+pub const SUMMARY: &str = "Summary";
+pub const TONES: &str = "Tones";
+pub const EARS: &str = "Left versus right";
+pub const PULSING: &str = "Pulsing";
+pub const LOW_TONES: &str = "Low tones";
+pub const STEREO: &str = "Stereo and level";
+pub const LIMITS: &str = "Limits";
+
+/// Spectrum chart title and axis labels.
+pub struct SpectrumLabels {
+    pub title: String,
+    pub ticks: [String; 3],
+    pub density: String,
+}
+
+pub fn spectrum_labels() -> SpectrumLabels {
+    let [low, high] = SPECTRUM_CHART_RANGE_HZ;
+    SpectrumLabels {
+        title: format!("Spectrum · {low}–{high} Hz (log scale)"),
+        ticks: [low, (low * high).sqrt(), high].map(|hz| format!("{hz:.0} Hz")),
+        density: format!("PSD · 0 dBFS/Hz at top · {SPECTRUM_PSD_FLOOR:.0} dBFS/Hz at bottom"),
+    }
+}
 
 /// What recording analysis reports about the audio itself.
 pub const MEASUREMENTS: &str =
@@ -32,7 +92,9 @@ pub fn measurement_guidance(
         } else {
             "No completed analysis is available yet."
         };
-        return format!("Analysis in progress. {retained} Cancel analysis requests cancellation.");
+        return format!(
+            "Analysis in progress. {retained} {CANCEL_ANALYSIS} requests cancellation."
+        );
     }
     if matches!(&actions.file_status, FileStatus::Running(activity) if matches!(activity.kind, FileAction::OpenRecording))
     {
@@ -161,11 +223,15 @@ fn measurement_facts(
             "Sample-relative coordinates".into(),
         ),
     };
+    let rate = samples.sample_rate;
+    let channels = samples.channels;
+    let sample_format = match Cardinal::english(channels) {
+        Cardinal::One => format!("{rate} Hz · {channels} channel"),
+        Cardinal::Other => format!("{rate} Hz · {channels} channels"),
+    };
     format!(
-        "{source}\n{} Hz · {} channel(s)\nAnalyzed: {:.1}–{:.1} s\n\
+        "{source}\n{sample_format}\nAnalyzed: {:.1}–{:.1} s\n\
         Envelope window: {:.1}–{:.1} s\nTone resolution: {:.3} Hz · envelope resolution: {:.3} Hz",
-        samples.sample_rate,
-        samples.channels,
         window.start_seconds,
         window.end_seconds,
         envelope.start_seconds,
@@ -291,22 +357,24 @@ fn ear_overview(a: &auditorylab_core::measurement::SampleFacts) -> String {
         ear_findings(a)
     } else {
         let count = a.ear_differences.len();
-        let noun = if count == 1 {
-            "comparison candidate"
-        } else {
-            "comparison candidates"
-        };
-        format!(
-            "{count} left-versus-right tone {noun} met the detection thresholds. \
-            See Left versus right for the complete list."
-        )
+        match Cardinal::english(count) {
+            Cardinal::One => format!(
+                "{count} left-versus-right tone comparison candidate met the detection thresholds. \
+                See {EARS} for the complete list."
+            ),
+            Cardinal::Other => format!(
+                "{count} left-versus-right tone comparison candidates met the detection thresholds. \
+                See {EARS} for the complete list."
+            ),
+        }
     }
 }
 
 fn ear_findings(a: &auditorylab_core::measurement::SampleFacts) -> String {
     if a.channels == 1 {
-        "Mono recording; no left/right comparison is available.".into()
-    } else if a.coincident_tones {
+        return "Mono recording; no left/right comparison is available.".into();
+    }
+    if a.coincident_tones {
         format!(
             "No left/right tone difference found among detected peaks within \
             {:.3} Hz (two bins).",
@@ -410,16 +478,12 @@ fn pulsing_findings(a: &auditorylab_core::measurement::SampleAnalysis) -> String
                     first_hz,
                     second_hz,
                     harmonic,
-                } => {
-                    if harmonic == 1 {
-                        format!("beating consistent with {first_hz:.2} and {second_hz:.2} Hz")
-                    } else {
-                        format!(
-                            "harmonic {harmonic} of beating consistent with \
-                    {first_hz:.2} and {second_hz:.2} Hz"
-                        )
-                    }
-                }
+                } => match harmonic {
+                    1 => format!("beating consistent with {first_hz:.2} and {second_hz:.2} Hz"),
+                    _ => format!(
+                        "harmonic {harmonic} of beating consistent with {first_hz:.2} and {second_hz:.2} Hz"
+                    ),
+                },
                 PulsingCause::Modulation => "modulation pattern".into(),
             };
             let range = match p.envelope_band {
@@ -465,22 +529,21 @@ fn analysis_limits(a: &auditorylab_core::measurement::SampleAnalysis) -> String 
         Quiet pairs \
         under other sounds may be missed. {PULSING_ATTRIBUTION_LIMIT} \
         Symmetric sidebands can also be synthesized as separate tones. \
-        Peaks below −80 dB relative to the strongest are omitted. \
+        Peaks at or below {peak_floor:.0} dB relative to the strongest are omitted. \
         Envelope peaks below {contrast:.0} dB of squared mean amplitude are omitted. \
         The analytic envelope excludes DC and FFT window edges. \
         Only the selected window is measured; later corruption may not be found. \
         This describes the sound, not measured brain activity.",
         minimum = a.minimum_resolved_envelope_hz,
+        peak_floor = 10.0 * MINIMUM_PEAK_RELATIVE_POWER.log10(),
         contrast = 10.0 * a.minimum_envelope_relative_power.log10(),
     )
 }
 fn channel_label(channel: usize, channels: usize) -> &'static str {
-    if channels == 1 {
-        "Mono"
-    } else if channel == 0 {
-        "Left"
-    } else {
-        "Right"
+    match (channels, channel) {
+        (1, _) => "Mono",
+        (_, 0) => "Left",
+        _ => "Right",
     }
 }
 fn band_label(band: Option<auditorylab_core::rhythm::Band>) -> &'static str {
@@ -499,9 +562,9 @@ fn optional_number(value: Option<f64>) -> String {
 pub fn analysis_description(recording: &auditorylab_app::recording::AnalyzedRecording) -> String {
     let f = recording_findings(&recording.analysis, None);
     format!(
-        "Recording: {}\nFile: {}\nFormat: {} · {}\n\nSummary\n{}\n\nTones\n{}\n\n\
-        Left versus right\n{}\n\nPulsing\n{}\n\nLow tones\n{}\n\n\
-        Stereo and level\n{}\n\nLimits\n{}",
+        "{RECORDING}: {}\nFile: {}\nFormat: {} · {}\n\n{SUMMARY}\n{}\n\n{TONES}\n{}\n\n\
+        {EARS}\n{}\n\n{PULSING}\n{}\n\n{LOW_TONES}\n{}\n\n\
+        {STEREO}\n{}\n\n{LIMITS}\n{}",
         recording_name(&recording.file),
         crate::display_scalar(&recording.file.path.display().to_string()),
         recording.file.format.label(),

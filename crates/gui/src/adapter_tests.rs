@@ -3112,9 +3112,6 @@ fn render_workbench_review(h: &Harness, destination: &std::path::Path) {
     ui.window().set_size(slint::LogicalSize::new(800.0, 600.0));
     h.settle();
     save_desktop_review_frame(ui, destination, "workbench-example-large");
-    ui.set_ui_size(13.0);
-    ui.invoke_tab_changed(0);
-    h.settle();
 }
 
 fn render_learning_review(h: &Harness, destination: &std::path::Path) {
@@ -4644,6 +4641,16 @@ fn edit_menu_commands_reach_the_focused_text_field() {
         "q",
         "Select All from the menu selected the focused field"
     );
+    h.key(Key::Backspace);
+    assert_eq!(value(), "");
+    ui.invoke_edit_shortcut("z".into());
+    h.settle();
+    assert_eq!(value(), "q", "Undo restores the deleted character");
+    ui.invoke_edit_redo();
+    h.settle();
+    assert_eq!(value(), "", "Redo reapplies the deletion");
+    h.key("r");
+    assert_eq!(value(), "r", "Redo leaves neither modifier pressed");
 }
 
 #[test]
@@ -5276,7 +5283,13 @@ fn onboarding_publication_notice_uses_shared_prose_and_does_not_block_work() {
     );
     assert!(notice.contains("continue working"), "{notice}");
     assert!(!notice.contains("file.read_limit"), "{notice}");
-    assert!(labelled(ui, "Couldn't save that you've seen Start here").is_visible());
+    assert!(
+        labelled(
+            ui,
+            auditorylab_presentation::errors::ONBOARDING_NOTICE_SUMMARY
+        )
+        .is_visible()
+    );
     ui.invoke_show_onboarding_notice();
     h.settle();
     assert_eq!(

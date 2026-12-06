@@ -6,6 +6,23 @@ use auditorylab_app::{
     learning::{Construction, Topic},
 };
 
+pub const BUILD_A_SOUND: &str = "Build a sound";
+pub const BUILD_A_SOUND_DESCRIPTION: &str =
+    "Start with a pulsed tone, then change it in Workbench. Nothing plays automatically.";
+pub const FIRST_COMPONENT_GUIDANCE: &str = "Pick a starting component. You can add more and change every setting afterwards. \
+     Nothing plays until you press Play.";
+pub const BAND_SPECTRA_DESCRIPTION: &str =
+    "Five normalized illustrative sine waves, one second per section, Delta through Gamma.";
+pub const BAND_SPECTRA_CAPTION: &str = "Slower rhythms → faster rhythms · One second per section";
+pub const BAND_CONTEXTS: &str = "Observed EEG/MEG contexts";
+
+pub fn band_trace_caption() -> String {
+    format!(
+        "One second · Normalized amplitude {}1 to 1",
+        crate::numbers::MINUS_SIGN
+    )
+}
+
 pub const fn heading(topic: Topic) -> &'static str {
     match topic {
         Topic::Overview => "Start here",

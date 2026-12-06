@@ -6,11 +6,8 @@
 - On Windows, the installer warns when a different executable wins on PATH and gives the full path to the installed copy. [Install guide](docs/INSTALL.md#troubleshooting)
 - URL handling uses a dependency fix for origin calculation. [Advisory](https://rustsec.org/advisories/RUSTSEC-2026-0592.html)
 - ZIP packaging picks up dependency fixes, and the updated cargo-deny continues to check transitive dependencies for advisories.
-
-- Tabbing into a multiline editor leaves existing text unselected, and parts of aligned text draw on the correct pixels. [Slint upgrade](third_party/README.md#dependency-boundaries)
-- Slint ListViews recover after scrolling past the last row and handle mixed row heights more reliably during smooth scrolling.
-- On non-Wayland desktops, changing display scale preserves the logical window size after a physical-size request.
-- Slint’s build tools use the upstream executor. The maintenance advisory exception for pin-utils applies to a build-only dependency.
+- The desktop Edit menu offers Redo for changes in text fields.
+- Desktop uses Slint 1.19.1. Tabbing into Sound notes leaves existing text unselected, and parts of aligned text no longer draw one pixel off.
 
 ## [0.14.0] - 2026-11-16
 

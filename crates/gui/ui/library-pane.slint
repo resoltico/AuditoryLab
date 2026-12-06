@@ -525,7 +525,7 @@ export component LibraryPane inherits Rectangle {
 
                                 if item.summary != "" || item.studied-for != "": Text {
                                     text: item.summary + (item.summary != "" &&
-                                        item.studied-for != "" ? " · " : "") + item.studied-for;
+                                        item.studied-for != "" ? Terms.caption-dot-separator : "") + item.studied-for;
                                     min-width: 0px;
                                     wrap: word-wrap;
                                     color: Palette.control-foreground.with-alpha(0.72);
@@ -838,7 +838,7 @@ export component LibraryPane inherits Rectangle {
 
                             if root.library-trashed: BoundButton {
                                 enabled: Actions.library-purge.enabled;
-                                text: (Actions.library-purge.label + "…");
+                                text: (Actions.library-purge.label + Terms.caption-ellipsis);
                                 entry: root.library-entry;
                                 activated(entry) => {
                                     root.library-action(entry,
@@ -967,14 +967,14 @@ export component LibraryPane inherits Rectangle {
                                 vertical-stretch: 0;
 
                                 Button {
-                                    text: Actions.export.label + "…";
+                                    text: Actions.export.label + Terms.caption-ellipsis;
                                     enabled: Actions.export.enabled;
                                     horizontal-stretch: 0;
                                     triggered => { root.export-wav(); }
                                 }
 
                                 Button {
-                                    text: Actions.export-recipe.label + "…";
+                                    text: Actions.export-recipe.label + Terms.caption-ellipsis;
                                     enabled: Actions.export-recipe.enabled;
                                     horizontal-stretch: 0;
                                     triggered => { root.export-recipe(); }

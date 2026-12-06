@@ -1,3 +1,4 @@
+import { Terms } from "vocabulary.slint";
 // Copyright 2026 Ervins Strauhmanis
 // SPDX-License-Identifier: AGPL-3.0-only
 import {
@@ -125,7 +126,7 @@ component LessonPlot inherits Rectangle {
         x: 4px;
         y: 4px;
         width: root.ui-size * 2;
-        text: root.unipolar ? "1" : "+1";
+        text: root.unipolar ? Terms.caption-axis-one : Terms.caption-axis-positive-one;
         font-size: root.ui-size;
         color: Palette.foreground;
     }
@@ -133,7 +134,7 @@ component LessonPlot inherits Rectangle {
     if !root.unipolar: Text {
         x: 4px;
         y: parent.height / 2 - self.preferred-height / 2;
-        text: "0";
+        text: Terms.caption-axis-zero;
         font-size: root.ui-size;
         color: Palette.foreground;
     }
@@ -141,7 +142,7 @@ component LessonPlot inherits Rectangle {
         x: 4px;
         y: parent.height - self.preferred-height - 4px;
         width: root.ui-size * 2;
-        text: root.unipolar ? "0" : "−1";
+        text: root.unipolar ? Terms.caption-axis-zero : Terms.caption-axis-negative-one;
         font-size: root.ui-size;
         color: Palette.foreground;
     }
@@ -238,8 +239,9 @@ export component LearningPane inherits Rectangle {
                     root.topics.length * (root.ui-size * 3.6 + 8px);
                 width: root.compact ? (navigation.width - 16px) / 3 : navigation.width;
                 height: root.ui-size * 2.5;
-                text: "Preference notice";
-                accessible-label: "Start here preference notice · Details";
+                text: Terms.caption-preference-notice;
+                accessible-label: Terms.caption-onboarding-notice-title + Terms.caption-dot-separator +
+                    Terms.caption-show-notice-details;
                 accessible-live-region: polite;
                 triggered => { root.open-preference-notice(); }
             }
@@ -291,7 +293,7 @@ export component LearningPane inherits Rectangle {
                 width: root.compact ? parent.width : min(root.ui-size * 17,230px);
                 height: root.compact ? (root.ui-size * 2.5 + 8px) * 2 : parent.height;
                 accessible-role: tab-list;
-                accessible-label: "Learning topics";
+                accessible-label: Terms.caption-learning-topics;
                 for title[index] in root.topics: LessonTab {
                     x: root.compact ? mod(index,3) * (navigation.width + 8px) / 3 : 0px;
                     y: root.compact ? floor(index / 3) * (root.ui-size * 2.5 + 8px) :
@@ -313,7 +315,7 @@ export component LearningPane inherits Rectangle {
 
             reader := ScrollView {
                 accessible-role: tab-panel;
-                accessible-label: "Lesson content · " + root.heading;
+                accessible-label: Terms.caption-lesson-content-prefix + root.heading;
                 x: root.compact ? 0px : navigation.width + 24px;
                 y: root.compact ? navigation.height + 12px : 0px;
                 width: parent.width - self.x;
@@ -364,7 +366,7 @@ export component LearningPane inherits Rectangle {
                         height: ceil(root.constructions.length / self.columns) *
                             (self.cell-height + self.gap) - self.gap;
                         accessible-role: groupbox;
-                        accessible-label: "Sound construction";
+                        accessible-label: Terms.caption-sound-construction;
                         for title[index] in root.constructions: Button {
                             x: mod(index, construction-grid.columns) *
                                 (construction-grid.cell-width + construction-grid.gap);
@@ -386,25 +388,24 @@ export component LearningPane inherits Rectangle {
                         vertical-stretch: 0;
 
                         PathCard {
-                            title: "Explore the Library";
-                            text: "Inspect a ready-made sound and the research behind it.";
-                            action: "Browse Library";
+                            title: Terms.caption-explore-library;
+                            text: Terms.caption-explore-library-description;
+                            action: Terms.caption-browse-library;
                             primary: true;
                             ui-size: root.ui-size;
                             activated => { root.browse-library(); }
                         }
 
                         PathCard {
-                            title: "Build a sound";
-                            text: "Start with a pulsed tone, then change it in Workbench. " +
-                                "Nothing plays automatically.";
+                            title: Terms.caption-build-a-sound;
+                            text: Terms.caption-build-a-sound-description;
                             action: root.example-action;
                             ui-size: root.ui-size;
                             activated => { root.create-example(); }
                         }
                     }
                     if root.topic-key == "library": Button {
-                        text: "Browse Library";
+                        text: Terms.caption-browse-library;
                         max-width: self.preferred-width;
                         triggered => { root.browse-library(); }
                     }
@@ -505,8 +506,7 @@ export component LearningPane inherits Rectangle {
                             background: Palette.control-background;
                             border-radius: 6px;
                             accessible-role: image;
-                            accessible-label: "Five normalized illustrative sine waves, " +
-                                "one second per section, Delta through Gamma.";
+                            accessible-label: Terms.caption-band-spectra-description;
 
                             Rectangle {
                                 y: parent.height / 2;
@@ -530,7 +530,7 @@ export component LearningPane inherits Rectangle {
                         }
 
                         Text {
-                            text: "Observed EEG/MEG contexts";
+                            text: Terms.caption-band-contexts;
                             font-weight: 600;
                             color: Palette.foreground;
                             wrap: word-wrap;
@@ -568,7 +568,7 @@ export component LearningPane inherits Rectangle {
                             padding: 0px;
                             spacing: 10px;
                             for item in root.band-items: Text {
-                                text: item.name + " · " + item.rate + " — " + item.context;
+                                text: item.name + Terms.caption-dot-separator + item.rate + Terms.caption-dash-separator + item.context;
                                 color: Palette.foreground;
                                 wrap: word-wrap;
                                 min-width: 0px;
@@ -577,7 +577,7 @@ export component LearningPane inherits Rectangle {
                             }
                         }
                         Text {
-                            text: "Slower rhythms → faster rhythms · One second per section";
+                            text: Terms.caption-band-spectra-caption;
                             color: Palette.foreground;
                             wrap: word-wrap;
                             min-width: 0px;
@@ -601,7 +601,7 @@ export component LearningPane inherits Rectangle {
                         }
 
                         Text {
-                            text: "One second · Normalized amplitude −1 to 1";
+                            text: Terms.caption-band-trace-caption;
                             color: Palette.foreground;
                             wrap: word-wrap;
                             min-width: 0px;
@@ -610,7 +610,7 @@ export component LearningPane inherits Rectangle {
                     }
 
                     if root.details != "": Section {
-                        title: "Details and sources";
+                        title: Terms.caption-details-and-sources;
                         ui-size: root.ui-size;
 
                         Text {
@@ -632,7 +632,7 @@ export component LearningPane inherits Rectangle {
                             }
                         }
                         Button {
-                            text: "Desktop guide";
+                            text: Terms.caption-short-desktop-guide;
                             max-width: self.preferred-width;
                             triggered => { root.open-guide(); }
                         }

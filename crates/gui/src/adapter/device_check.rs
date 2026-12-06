@@ -126,13 +126,16 @@ fn f32_value(value: f64) -> f32 {
 fn spectrum_path(
     points: Option<&Vec<auditorylab_app::core::measurement::SpectrumPoint>>,
 ) -> String {
+    use auditorylab_app::core::measurement::{SPECTRUM_CHART_RANGE_HZ, SPECTRUM_PSD_FLOOR};
     let Some(points) = points else {
         return String::new();
     };
     let mut path = String::new();
+    let [low, high] = SPECTRUM_CHART_RANGE_HZ;
+    let log_span = (high / low).log10();
     for (index, point) in points.iter().enumerate() {
-        let x = (point.hz / 20.0).log10() / 2.0 * 1000.0;
-        let y = (-point.dbfs_per_hz).clamp(0.0, 160.0);
+        let x = (point.hz / low).log10() / log_span * 1000.0;
+        let y = (point.dbfs_per_hz / SPECTRUM_PSD_FLOOR).clamp(0.0, 1.0) * 1000.0;
         let _ = write!(
             path,
             "{} {x:.2} {y:.2} ",

@@ -24,7 +24,6 @@ getrandom.workspace = true
 unicode-normalization.workspace = true
 cpal.workspace = true
 auditorylab-core.workspace = true
-tempfile.workspace = true
 [target.'cfg(unix)'.dependencies]
 libc.workspace = true
 rustix.workspace = true
@@ -36,6 +35,7 @@ winapi-util.workspace = true
 toml.workspace = true
 
 [dev-dependencies]
+tempfile.workspace = true
 auditorylab-core = { workspace = true, features = ["test-support"] }
 allocation-counter.workspace = true
 proptest.workspace = true

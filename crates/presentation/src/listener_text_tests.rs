@@ -105,7 +105,7 @@ fn levels_sizes_and_zones_read_naturally() {
     );
     assert_eq!(
         crate::numbers::peak_level([-20.0, f64::NEG_INFINITY]),
-        "Peak level: left -20.0 dBFS · right −∞ dBFS"
+        "Peak level: left -20.0 dBFS · right -∞ dBFS"
     );
     assert_eq!(crate::numbers::file_size(999), "999 bytes");
     assert_eq!(crate::numbers::file_size(15_360_058), "15.4 MB");

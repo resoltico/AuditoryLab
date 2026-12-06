@@ -452,6 +452,7 @@ export component MainWindow inherits Window {
     callback export-recipe();
     callback close-open-file(EntryAddress);
     callback edit-shortcut(string);
+    callback edit-redo();
     callback open-guide();
     callback based-on-source();
     callback rate-changed(int);
@@ -517,7 +518,7 @@ export component MainWindow inherits Window {
             }
 
             MenuItem {
-                title: (Actions.open-recipe.label + "…");
+                title: (Actions.open-recipe.label + Terms.caption-ellipsis);
                 enabled: Actions.open-recipe.enabled;
                 activated => {
                     root.open-recipe();
@@ -540,13 +541,13 @@ export component MainWindow inherits Window {
             }
 
             MenuItem {
-                title: (Actions.export-recipe.label + "…");
+                title: (Actions.export-recipe.label + Terms.caption-ellipsis);
                 enabled: Actions.export-recipe.enabled;
                 activated => { root.export-recipe(); }
             }
 
             MenuItem {
-                title: (Actions.export.label + "…");
+                title: (Actions.export.label + Terms.caption-ellipsis);
                 enabled: Actions.export.enabled;
                 activated => {
                     root.export-wav();
@@ -586,6 +587,11 @@ export component MainWindow inherits Window {
             }
 
             MenuItem {
+                title: Terms.action-redo;
+                activated => { root.edit-redo(); }
+            }
+
+            MenuItem {
                 title: Terms.action-cut;
                 activated => { root.edit-shortcut("x"); }
             }
@@ -610,7 +616,7 @@ export component MainWindow inherits Window {
             title: Terms.caption-help;
 
             MenuItem {
-                title: "Start here";
+                title: Terms.caption-start-here;
                 activated => { root.resume-learning(); }
             }
 
@@ -659,7 +665,7 @@ export component MainWindow inherits Window {
                 spacing: 12px;
 
                 Text {
-                    text: "Couldn't save the Start here preference";
+                    text: Terms.caption-onboarding-notice-title;
                     color: Palette.foreground;
                     font-weight: 600;
                     wrap: word-wrap;
@@ -672,7 +678,7 @@ export component MainWindow inherits Window {
                     read-only: true;
                     wrap: word-wrap;
                     min-width: 0px;
-                    accessible-label: "Full preference notice · Path, cause and recovery";
+                    accessible-label: Terms.caption-preference-notice-contents;
                 }
 
                 HorizontalBox {
@@ -692,7 +698,7 @@ export component MainWindow inherits Window {
                     }
 
                     Button {
-                        text: "Close";
+                        text: Terms.action-close;
                         max-width: self.preferred-width;
                         triggered => { root.close-preference-notice(); }
                     }
@@ -720,8 +726,7 @@ export component MainWindow inherits Window {
                 padding: 4px;
 
                 Text {
-                    text: "Couldn't save that you've seen Start here; it may open again " +
-                        "next time. Everything else works.";
+                    text: Terms.caption-onboarding-notice-summary;
                     color: Palette.foreground;
                     wrap: no-wrap;
                     overflow: elide;
@@ -731,7 +736,7 @@ export component MainWindow inherits Window {
                 }
 
                 notice-details := Button {
-                    text: "Details";
+                    text: Terms.caption-show-notice-details;
                     triggered => { root.show-onboarding-notice(); }
                 }
             }
@@ -756,7 +761,7 @@ export component MainWindow inherits Window {
             }
 
             if !root.learning-visible && root.tab-index == 0: Button {
-                text: Actions.open-recipe.label + "…";
+                text: Actions.open-recipe.label + Terms.caption-ellipsis;
                 enabled: Actions.open-recipe.enabled;
                 triggered => { root.open-recipe(); }
             }

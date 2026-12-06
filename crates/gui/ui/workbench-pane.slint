@@ -176,7 +176,7 @@ export component WorkbenchPane inherits Rectangle {
                 vertical-stretch: 0;
 
                 Text {
-                    text: "Build a sound";
+                    text: Terms.caption-build-a-sound;
                     font-size: root.ui-size * 1.3;
                     font-weight: 600;
                     wrap: word-wrap;
@@ -184,8 +184,7 @@ export component WorkbenchPane inherits Rectangle {
                 }
 
                 Text {
-                    text: "Pick a starting component. You can add more and change every " +
-                        "setting afterwards. Nothing plays until you press Play.";
+                    text: Terms.caption-first-component-guidance;
                     wrap: word-wrap;
                     min-width: 0px;
                 }
@@ -199,7 +198,7 @@ export component WorkbenchPane inherits Rectangle {
                     text: Actions.undo-remove.label;
                     horizontal-stretch: 0;
                     enabled: Actions.undo-remove.enabled;
-                    accessible-description: root.removed-component + " " + root.add-reason;
+                    accessible-description: root.removed-component + Terms.caption-space + root.add-reason;
                     triggered => { root.restore-component(root.document); }
                 }
 
@@ -295,7 +294,7 @@ export component WorkbenchPane inherits Rectangle {
                             text: Actions.remove-component.label;
                             enabled: Actions.remove-component.enabled;
                             horizontal-stretch: 0;
-                            accessible-label: (Actions.remove-component.label + " ") + row.name;
+                            accessible-label: (Actions.remove-component.label + Terms.caption-space) + row.name;
                             triggered => { root.remove-component(row.key); }
                         }
                     }
@@ -420,7 +419,7 @@ export component WorkbenchPane inherits Rectangle {
                                 enabled: root.can-edit;
                                 model: root.pulse-width-choices;
                                 current-index: row.source-width;
-                                accessible-label: row.name + ": " +
+                                accessible-label: row.name + Terms.caption-colon-separator +
                                     Terms.caption-source-pulse-width;
                                 selected(value) => {
                                     root.set-pulse-option(row.key, 0, self.current-index);
@@ -437,7 +436,7 @@ export component WorkbenchPane inherits Rectangle {
                                 enabled: root.can-edit;
                                 model: root.pulse-shape-choices;
                                 current-index: row.source-shape;
-                                accessible-label: row.name + ": " +
+                                accessible-label: row.name + Terms.caption-colon-separator +
                                     Terms.caption-source-pulse-shape;
                                 selected(value) => {
                                     root.set-pulse-option(row.key, 1, self.current-index);
@@ -454,7 +453,7 @@ export component WorkbenchPane inherits Rectangle {
                                 enabled: root.can-edit;
                                 model: root.pulse-width-choices;
                                 current-index: row.modulation-width;
-                                accessible-label: row.name + ": " + Terms.caption-mod-width;
+                                accessible-label: row.name + Terms.caption-colon-separator + Terms.caption-mod-width;
                                 selected(value) => {
                                     root.set-pulse-option(row.key, 2, self.current-index);
                                 }
@@ -470,7 +469,7 @@ export component WorkbenchPane inherits Rectangle {
                                 enabled: root.can-edit;
                                 model: root.pulse-shape-choices;
                                 current-index: row.modulation-shape;
-                                accessible-label: row.name + ": " + Terms.caption-mod-shape;
+                                accessible-label: row.name + Terms.caption-colon-separator + Terms.caption-mod-shape;
                                 selected(value) => {
                                     root.set-pulse-option(row.key, 3, self.current-index);
                                 }
@@ -617,7 +616,7 @@ export component WorkbenchPane inherits Rectangle {
 
                     Button {
                         horizontal-stretch: 0;
-                        text: (Actions.export.label + "…");
+                        text: (Actions.export.label + Terms.caption-ellipsis);
                         enabled: Actions.export.enabled;
                         accessible-description: root.export-reason;
                         triggered => {
@@ -627,7 +626,7 @@ export component WorkbenchPane inherits Rectangle {
 
                     Button {
                         horizontal-stretch: 0;
-                        text: (Actions.export-recipe.label + "…");
+                        text: (Actions.export-recipe.label + Terms.caption-ellipsis);
                         enabled: Actions.export-recipe.enabled;
                         triggered => { root.export-recipe(); }
                     }

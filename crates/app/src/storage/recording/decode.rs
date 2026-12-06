@@ -7,7 +7,7 @@ use crate::storage::{
     error::{FileError, IoFailure, IoOperation},
     input_admission,
 };
-use auditorylab_core::measurement::Measurement;
+use auditorylab_core::measurement::{MIN_MEASUREMENT_SECONDS, Measurement};
 use std::{
     fs::File,
     io::{Read, Seek, SeekFrom},
@@ -272,7 +272,7 @@ impl Selection {
             .ok_or(RecordingError::BudgetExceeded {
                 resource: "skip frames",
             })?;
-        let requested = u64::from(options.seconds.unwrap_or(600))
+        let requested = u64::from(options.effective_seconds())
             .checked_mul(rate)
             .filter(|f| *f <= (1 << 32))
             .ok_or(RecordingError::BudgetExceeded {
@@ -286,7 +286,7 @@ impl Selection {
         let end = source_frames.map_or(requested_end, |total| requested_end.min(total));
         let selected = end
             .checked_sub(start)
-            .filter(|n| *n >= rate * 2)
+            .filter(|n| *n >= rate * u64::from(MIN_MEASUREMENT_SECONDS))
             .ok_or(RecordingError::TooShort)?;
         // Prefix is bounded by the desired FFT plan, not the whole selected window.
         let prefix_capacity = Measurement::prefix_frames(selected)
@@ -364,7 +364,7 @@ fn measure_decoder(
             "audio ended before its declared selected endpoint",
         ));
     }
-    if measured < rate * 2 {
+    if measured < rate * u64::from(MIN_MEASUREMENT_SECONDS) {
         return Err(RecordingError::TooShort);
     }
     if cancel.is_requested() {

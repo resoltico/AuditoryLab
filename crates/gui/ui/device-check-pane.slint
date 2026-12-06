@@ -78,7 +78,7 @@ export component DeviceCheckPane inherits Rectangle {
                         Button {
                             text: Actions.play-test-tone.label;
                             enabled: Actions.play-test-tone.enabled;
-                            accessible-description: test.label + " · " + root.play-reason;
+                            accessible-description: test.label + Terms.caption-dot-separator + root.play-reason;
                             triggered => { root.play-test(test.key); }
                         }
                     }

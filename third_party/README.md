@@ -2,7 +2,7 @@
 
 The workspace patches toolkit focus and window behavior, Windows UI Automation, and two Symphonia readers. The application uses toolkit font selection, fallback shaping and X11 DPI. It embeds no fonts of its own. Winit's Wayland decorations embed Cantarell, which packaging credits under its SIL Open Font License.
 
-[patches.toml](patches.toml) records the source archives, SHA-256 digests and project issue URLs. [patches/](patches/) contains the exact unified diffs. Vendored source must equal its authenticated archive with the corresponding patch applied. Archive `Cargo.lock` files are retained when present.
+[patches.toml](patches.toml) records the source archives, SHA-256 digests and a nonempty `issues` array of distinct Auditory Lab issue URLs for each patch. [patches/](patches/) contains the exact unified diffs. Vendored source must equal its authenticated archive with the corresponding patch applied. Archive `Cargo.lock` files are retained when present.
 
 ```sh
 cargo xtask verify-vendor

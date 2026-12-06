@@ -2,15 +2,40 @@
 use auditorylab_core::measurement::{AnalysisWindow, SampleAnalysis};
 
 /// Absolute selected start and at-most duration, in whole seconds.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct AnalysisOptions {
-    /// Absolute start, default zero; at most one day.
+    /// Absolute start in seconds.
     pub start_seconds: u32,
-    /// At-most duration, default 600; explicit range 2..=3600 seconds.
+    /// At-most duration in seconds, or the implicit default.
     pub seconds: Option<u32>,
 }
+impl Default for AnalysisOptions {
+    fn default() -> Self {
+        Self {
+            start_seconds: Self::DEFAULT_START_SECONDS,
+            seconds: None,
+        }
+    }
+}
+
 impl AnalysisOptions {
-    /// Parse shared strict unsigned decimal fields; blank start means zero.
+    /// Earliest allowed absolute start, also used when the start is blank.
+    pub const DEFAULT_START_SECONDS: u32 = 0;
+    /// Latest allowed absolute start.
+    pub const MAX_START_SECONDS: u32 = 86_400;
+    /// Shortest requested analysis window.
+    pub const MIN_SECONDS: u32 = auditorylab_core::measurement::MIN_MEASUREMENT_SECONDS;
+    /// Longest requested analysis window.
+    pub const MAX_SECONDS: u32 = 3_600;
+    /// Requested analysis window when no duration is supplied.
+    pub const DEFAULT_SECONDS: u32 = 600;
+
+    /// Resolve an omitted duration to the app's default.
+    pub fn effective_seconds(self) -> u32 {
+        self.seconds.unwrap_or(Self::DEFAULT_SECONDS)
+    }
+
+    /// Parse shared strict unsigned decimal fields, using defaults for blank fields.
     pub fn from_text(start: &str, duration: &str) -> Result<Self, super::RecordingError> {
         fn integer(text: &str) -> Result<Option<u32>, super::RecordingError> {
             if text.is_empty() {
@@ -24,14 +49,16 @@ impl AnalysisOptions {
                 .map_err(|_| super::RecordingError::InvalidWindow)
         }
         Self {
-            start_seconds: integer(start)?.unwrap_or(0),
+            start_seconds: integer(start)?.unwrap_or(Self::DEFAULT_START_SECONDS),
             seconds: integer(duration)?,
         }
         .validate()
     }
     /// Validate before opening or decoding any recording.
     pub fn validate(self) -> Result<Self, super::RecordingError> {
-        if self.start_seconds > 86400 || self.seconds.is_some_and(|s| !(2..=3600).contains(&s)) {
+        if !(Self::DEFAULT_START_SECONDS..=Self::MAX_START_SECONDS).contains(&self.start_seconds)
+            || !(Self::MIN_SECONDS..=Self::MAX_SECONDS).contains(&self.effective_seconds())
+        {
             return Err(super::RecordingError::InvalidWindow);
         }
         Ok(self)

@@ -96,6 +96,7 @@ pub(super) fn install_actions(adapter: &Rc<SlintAdapter>, ui: &MainWindow) {
         a.command(|w| w.apply(Command::SetView(view)));
     });
     install_workbench_actions(adapter, ui);
+    install_text_edit_actions(adapter, ui);
     install_detail_actions(adapter, ui);
     on!(adapter, ui, on_hold_changed, |a| {
         if let Some(ui) = a.main.upgrade() {
@@ -345,9 +346,23 @@ fn install_workbench_actions(adapter: &Rc<SlintAdapter>, ui: &MainWindow) {
     on!(adapter, ui, on_open_guide, |_a| super::open_web(
         &auditorylab_app::identity::BUILD_IDENTITY.document_url("docs/desktop.md")
     ));
+}
+
+fn install_text_edit_actions(adapter: &Rc<SlintAdapter>, ui: &MainWindow) {
     on!(adapter, ui, on_edit_shortcut, |a, key| {
         if let Some(ui) = a.main.upgrade() {
-            forward_shortcut(ui.window(), &key);
+            forward_shortcut(ui.window(), &key, false);
+        }
+    });
+    on!(adapter, ui, on_edit_redo, |a| {
+        if let Some(ui) = a.main.upgrade() {
+            // Slint uses Ctrl+Y on Windows and Shift+Control+Z elsewhere.
+            let (key, shift) = if cfg!(target_os = "windows") {
+                ("y", false)
+            } else {
+                ("z", true)
+            };
+            forward_shortcut(ui.window(), key, shift);
         }
     });
 }
@@ -391,20 +406,23 @@ fn install_detail_actions(adapter: &Rc<SlintAdapter>, ui: &MainWindow) {
 /// Deliver a standard editing shortcut to the focused field exactly as the
 /// keyboard would, so every text field keeps its own editing behavior. Slint's
 /// Control is the Command key on macOS.
-fn forward_shortcut(window: &slint::Window, key: &str) {
+fn forward_shortcut(window: &slint::Window, key: &str, shift: bool) {
     use slint::platform::{Key, WindowEvent};
-    let control: slint::SharedString = Key::Control.into();
-    let key: slint::SharedString = key.into();
-    for event in [
-        WindowEvent::KeyPressed {
-            text: control.clone(),
-        },
-        WindowEvent::KeyPressed { text: key.clone() },
-        WindowEvent::KeyReleased { text: key },
-        WindowEvent::KeyReleased { text: control },
-    ] {
-        window.dispatch_event(event);
+    let control = slint::SharedString::from(Key::Control);
+    let shift_key = slint::SharedString::from(Key::Shift);
+    let key = slint::SharedString::from(key);
+    let press = |text| window.dispatch_event(WindowEvent::KeyPressed { text });
+    let release = |text| window.dispatch_event(WindowEvent::KeyReleased { text });
+    press(control.clone());
+    if shift {
+        press(shift_key.clone());
     }
+    press(key.clone());
+    release(key);
+    if shift {
+        release(shift_key);
+    }
+    release(control);
 }
 
 fn install_learning_actions(adapter: &Rc<SlintAdapter>, ui: &MainWindow) {

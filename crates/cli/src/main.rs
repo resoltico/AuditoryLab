@@ -1,6 +1,7 @@
 //! Command-line interface to Auditory Lab.
 #![forbid(unsafe_code)]
 use auditorylab_app::job::{Cancel, Progress, Replace};
+use auditorylab_app::recording::AnalysisOptions;
 
 use auditorylab_presentation::Explain;
 mod cli_text;
@@ -98,11 +99,13 @@ enum Command {
         /// Output as readable text or JSON for scripts.
         #[arg(long, value_enum, default_value = "text")]
         format: library_cli::ReadFormat,
-        /// Measure at most this many seconds (default 600, maximum 3600).
-        #[arg(long, value_name = "N", value_parser = recording_cli::parse_duration)]
-        seconds: Option<u32>,
-        /// Absolute starting second in the recording (default zero).
-        #[arg(long, default_value_t = 0, value_parser = recording_cli::parse_start)]
+        #[arg(long, value_name = "N", value_parser = recording_cli::parse_duration,
+            default_value_t = AnalysisOptions::DEFAULT_SECONDS,
+            help = auditorylab_presentation::recording::duration_help())]
+        seconds: u32,
+        /// Absolute starting second in the recording.
+        #[arg(long, default_value_t = AnalysisOptions::DEFAULT_START_SECONDS,
+            value_parser = recording_cli::parse_start)]
         start: u32,
     },
     /// Save a sound as a stereo WAV file (32-bit float); an existing file is never replaced.
@@ -801,6 +804,37 @@ mod operation_tests {
 #[cfg(test)]
 mod help_tests {
     use super::*;
+    #[test]
+    fn analysis_window_owner_drives_cli_help_and_defaults() {
+        let mut command = Cli::command();
+        command.build();
+        let help = command
+            .find_subcommand_mut("analyze")
+            .unwrap()
+            .render_help()
+            .to_string();
+        for (flag, expected) in [
+            ("--seconds", AnalysisOptions::DEFAULT_SECONDS),
+            ("--start", AnalysisOptions::DEFAULT_START_SECONDS),
+        ] {
+            let option = help.lines().find(|line| line.contains(flag)).unwrap();
+            assert_eq!(option.matches(&format!("[default: {expected}]")).count(), 1);
+            assert_eq!(option.matches("default").count(), 1);
+        }
+        assert!(help.contains(&format!("maximum {}", AnalysisOptions::MAX_SECONDS)));
+        let command = Cli::try_parse_from(["auditorylab", "analyze", "input.wav"])
+            .unwrap()
+            .command;
+        match command {
+            Some(Command::Analyze { start, seconds, .. }) => {
+                let default = AnalysisOptions::default();
+                assert_eq!(start, default.start_seconds);
+                assert_eq!(seconds, default.effective_seconds());
+            }
+            _ => panic!("expected an analysis command"),
+        }
+    }
+
     #[test]
     fn help_text_is_plain_text_without_markdown_markup() {
         fn check(command: &mut clap::Command) {

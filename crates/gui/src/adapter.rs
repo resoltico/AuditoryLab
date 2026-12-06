@@ -100,8 +100,9 @@ impl Windows {
             windows.details.global::<crate::generated::Terms>(),
             windows.audio_controls.global::<crate::generated::Terms>(),
         ] {
-            crate::native_text::initialize_identity(&terms);
+            crate::native_text::initialize_window_terms(&terms);
         }
+        crate::labels::initialize_presentation(&windows.main.global());
         Ok(windows)
     }
 }
