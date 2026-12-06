@@ -6720,7 +6720,11 @@ fn undefined_and_zero_recording_energy_reach_production_projection_and_drawing()
     assert_eq!(shares.row_count(), 4);
     for share in shares.iter() {
         assert!(!share.defined);
-        assert!(share.label.contains("undefined (digital silence)"));
+        assert!(
+            share
+                .label
+                .contains("undefined (no measured spectral power)")
+        );
         let item = reveal_scrolled_control(&h, share.label.as_str(), "Recording content");
         assert!(item.geometry().size.height > 0.0);
     }

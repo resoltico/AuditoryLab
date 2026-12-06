@@ -254,7 +254,7 @@ fn undefined_energy_and_zero_have_distinct_shared_text() {
     };
     assert_eq!(
         recording::energy_row(&share, 1),
-        "Mono · below 50 Hz: undefined (digital silence)"
+        "Mono · below 50 Hz: undefined (no measured spectral power)"
     );
     share.fraction = Some(0.0);
     assert_eq!(recording::energy_row(&share, 2), "Left · below 50 Hz: 0.0%");
@@ -289,13 +289,13 @@ fn common_energy_rows_own_selection_and_channel_threshold_order() {
         .collect(),
     );
     let expected = [
-        "Left · below 50 Hz: undefined (digital silence)",
+        "Left · below 50 Hz: undefined (no measured spectral power)",
         "Left · below 60 Hz: 0.0%",
         "Left · below 100 Hz: 25.0%",
         "Left · below 300 Hz: 100.0%",
         "Right · below 50 Hz: 0.0%",
         "Right · below 60 Hz: 12.5%",
-        "Right · below 100 Hz: undefined (digital silence)",
+        "Right · below 100 Hz: undefined (no measured spectral power)",
         "Right · below 300 Hz: 50.0%",
     ];
     let findings = recording::findings(&samples, None);

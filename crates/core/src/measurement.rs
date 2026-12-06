@@ -102,7 +102,7 @@ pub struct EnergyShare {
     pub channel: usize,
     /// Exclusive upper energy threshold in hertz.
     pub below_hz: f64,
-    /// None for digital silence, whose total energy is zero.
+    /// None when the channel’s measured power spectral density sums to zero.
     pub fraction: Option<f64>,
 }
 /// Channel levels and stereo relationships; undefined values remain absent.

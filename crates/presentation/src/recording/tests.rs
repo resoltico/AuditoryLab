@@ -220,22 +220,30 @@ fn spectrum_limits_use_core_thresholds_and_print_channel_counts_in_english() {
 fn recording_wording_distinguishes_undefined_energy_from_measured_zero() {
     use auditorylab_core::measurement::{EnergyShare, test_support::with_energy_shares};
 
-    let samples = silence(1);
+    let mut measurement = Measurement::new(1024, 1, 2048).unwrap();
+    // A first-frame sample contributes to the peak but the Hann endpoint
+    // gives it no weight in this two-second spectrum.
+    measurement.push(&[0.5]).unwrap();
+    for _ in 1..2048 {
+        measurement.push(&[0.0]).unwrap();
+    }
+    let samples = measurement.finish(&|| false).unwrap();
+    assert!(samples.stereo.peak_dbfs[0].is_some());
     let undefined = findings(&samples, Some(60.0));
     assert!(
         undefined.summary.lines().any(|line| {
-            line == "The energy share below 50 Hz in Mono is undefined because the channel is digitally silent."
+            line == "The energy share below 50 Hz in Mono is undefined because the measured spectrum has no power."
         }),
         "{}",
         undefined.summary
     );
     assert_eq!(
         undefined.low_tones.interpretation,
-        "The energy share in Mono below the lowest tone you reported hearing (60 Hz) is undefined because the channel is digitally silent."
+        "The energy share in Mono below the lowest tone you reported hearing (60 Hz) is undefined because the measured spectrum has no power."
     );
     assert_eq!(
         undefined.low_tones.rows[0].label,
-        "Mono · below 50 Hz: undefined (digital silence)"
+        "Mono · below 50 Hz: undefined (no measured spectral power)"
     );
 
     let measured = with_energy_shares(

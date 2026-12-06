@@ -215,7 +215,7 @@ impl LowToneFindings {
 #[derive(Debug, Clone, PartialEq)]
 pub struct EnergyRow {
     pub label: String,
-    /// Absent for digital silence. A present zero is a measured fraction.
+    /// Absent when the measured spectrum has no power. A present zero is a measured fraction.
     pub fraction: Option<f64>,
 }
 
@@ -305,7 +305,7 @@ fn numerical_findings(
                 percentage(fraction)
             ),
             None => format!(
-                "The energy share below 50 Hz in {channel} is undefined because the channel is digitally silent."
+                "The energy share below 50 Hz in {channel} is undefined because the measured spectrum has no power."
             ),
         });
     }
@@ -560,7 +560,7 @@ fn low_tone_findings(
                     ),
                     None => format!(
                         "The energy share in {channel} below the lowest tone you reported hearing \
-                        ({hz:.0} Hz) is undefined because the channel is digitally silent."
+                        ({hz:.0} Hz) is undefined because the measured spectrum has no power."
                     ),
                 }
             })
@@ -652,7 +652,7 @@ pub fn energy_row(share: &auditorylab_core::measurement::EnergyShare, channels: 
     );
     match share.fraction {
         Some(fraction) => format!("{label}: {}", percentage(fraction)),
-        None => format!("{label}: undefined (digital silence)"),
+        None => format!("{label}: undefined (no measured spectral power)"),
     }
 }
 

@@ -88,6 +88,91 @@ fn analyze_reports_file_identity_as_text_and_json_and_fails_on_missing_input() {
 }
 
 #[test]
+fn analyze_distinguishes_zero_measured_spectrum_from_digital_silence() {
+    let base = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/tmp");
+    fs::create_dir_all(&base).unwrap();
+    let dir = tempfile::tempdir_in(base).unwrap();
+    for (name, impulse) in [
+        ("first-frame", Some(0)),
+        ("shifted", Some(1)),
+        ("silent", None),
+    ] {
+        let path = dir.path().join(format!("{name}.wav"));
+        let frames = 2048_u32;
+        let rate = 1024_u32;
+        let data_bytes = frames * 2;
+        let mut wav = b"RIFF".to_vec();
+        wav.extend_from_slice(&(36 + data_bytes).to_le_bytes());
+        wav.extend_from_slice(b"WAVEfmt \x10\0\0\0\x01\0\x01\0");
+        wav.extend_from_slice(&rate.to_le_bytes());
+        wav.extend_from_slice(&(rate * 2).to_le_bytes());
+        wav.extend_from_slice(b"\x02\0\x10\0data");
+        wav.extend_from_slice(&data_bytes.to_le_bytes());
+        for frame in 0..frames {
+            let sample = if Some(frame) == impulse {
+                16_384_i16
+            } else {
+                0
+            };
+            wav.extend_from_slice(&sample.to_le_bytes());
+        }
+        fs::write(&path, wav).unwrap();
+
+        let path = path.to_str().unwrap();
+        let json = analyze(&[path, "--format", "json"]);
+        assert!(json.status.success(), "{name}: {json:?}");
+        let report: serde_json::Value = serde_json::from_slice(&json.stdout).unwrap();
+        assert_eq!(report["output_schema_version"], 4);
+        let analysis = &report["recording"]["analysis"];
+        let levels = &analysis["stereo"];
+        if impulse.is_some() {
+            let gain = 20.0 * 0.5_f64.log10();
+            assert!((levels["peak_dbfs"][0].as_f64().unwrap() - gain).abs() < 1e-8);
+            let rms = gain - 10.0 * f64::from(frames).log10();
+            assert!((levels["rms_dbfs"][0].as_f64().unwrap() - rms).abs() < 1e-8);
+        } else {
+            assert!(levels["peak_dbfs"][0].is_null());
+            assert!(levels["rms_dbfs"][0].is_null());
+        }
+        let shares = analysis["low_energy"].as_array().unwrap();
+        assert_eq!(shares.len(), 5);
+        for share in shares {
+            let fraction = &share["fraction"];
+            if impulse == Some(1) {
+                let fraction = fraction.as_f64().unwrap();
+                assert!(fraction > 0.0 && fraction < 1.0, "{name}: {share}");
+            } else {
+                assert!(fraction.is_null(), "{name}: {share}");
+            }
+        }
+
+        let output = analyze(&[path]);
+        assert!(output.status.success(), "{name}: {output:?}");
+        let text = String::from_utf8(output.stdout).unwrap();
+        if impulse == Some(1) {
+            assert!(
+                text.contains("of the energy in Mono is below 50 Hz."),
+                "{text}"
+            );
+        } else {
+            assert!(
+                text.contains(
+                    "The energy share below 50 Hz in Mono is undefined because the measured spectrum has no power."
+                ),
+                "{name}: {text}"
+            );
+            for hz in [50, 60, 100, 300] {
+                assert!(
+                    text.lines().any(|line| line
+                        == format!("Mono · below {hz} Hz: undefined (no measured spectral power)")),
+                    "{name}: {text}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
 fn opus_and_malformed_media_are_typed_failures() {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../app/tests/fixtures/recording/tone.opus");
