@@ -3112,9 +3112,6 @@ fn render_workbench_review(h: &Harness, destination: &std::path::Path) {
     ui.window().set_size(slint::LogicalSize::new(800.0, 600.0));
     h.settle();
     save_desktop_review_frame(ui, destination, "workbench-example-large");
-    ui.set_ui_size(13.0);
-    ui.invoke_tab_changed(0);
-    h.settle();
 }
 
 fn render_learning_review(h: &Harness, destination: &std::path::Path) {
