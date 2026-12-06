@@ -60,7 +60,7 @@ fn wording_violations(path: &str, source: String) -> Result<Vec<String>> {
         .filter(|token| {
             token.kind() == SyntaxKind::StringLiteral
                 && token.text() != "\"\""
-                && !is_path_or_comparison_key(&token)
+                && !is_path_or_comparison_key(token)
         })
         .map(|literal| {
             let (line, column) = literal.source_file().map_or((0, 0), |file| {
