@@ -1,4 +1,6 @@
-//! numbers presentation.
+//! Numeric presentation uses ASCII hyphen-minus for negative values.
+/// Sign used when drawing the negative end of a numeric axis.
+pub const MINUS_SIGN: &str = "-";
 /// Format seconds as hours, minutes and seconds; `~` marks nanosecond rounding.
 #[must_use]
 pub(crate) fn human_duration(value: f64) -> String {
@@ -75,9 +77,8 @@ pub(crate) fn axis_limit(limit: f64) -> String {
     }
 }
 
-/// One-decimal digital level; silence uses the minus-infinity symbol.
-#[must_use]
 /// A file size in decimal units, as file managers show it.
+#[must_use]
 pub(crate) fn file_size(bytes: u64) -> String {
     #[expect(
         clippy::cast_precision_loss,
@@ -85,7 +86,10 @@ pub(crate) fn file_size(bytes: u64) -> String {
     )]
     let value = bytes as f64;
     match bytes {
-        0..1_000 => format!("{bytes} bytes"),
+        0..1_000 => match crate::plural::Cardinal::english(bytes) {
+            crate::plural::Cardinal::One => format!("{bytes} byte"),
+            crate::plural::Cardinal::Other => format!("{bytes} bytes"),
+        },
         1_000..1_000_000 => format!("{:.1} kB", value / 1e3),
         1_000_000..1_000_000_000 => format!("{:.1} MB", value / 1e6),
         _ => format!("{:.2} GB", value / 1e9),
@@ -103,9 +107,10 @@ pub(crate) fn peak_level(peaks: [f64; 2]) -> String {
         )
     }
 }
+/// One-decimal digital level, with a special value for silence.
 pub(crate) fn format_dbfs(value: f64) -> String {
     if value == f64::NEG_INFINITY {
-        "−∞".into()
+        format!("{MINUS_SIGN}∞")
     } else {
         format!("{value:.1}")
     }

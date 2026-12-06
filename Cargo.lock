@@ -634,6 +634,7 @@ dependencies = [
  "getrandom",
  "serde",
  "serde_json",
+ "syn 2.0.119",
  "tempfile",
 ]
 
@@ -6525,6 +6526,7 @@ name = "xtask"
 version = "0.14.0"
 dependencies = [
  "flate2",
+ "i-slint-compiler",
  "serde_json",
  "sha2",
  "tar",

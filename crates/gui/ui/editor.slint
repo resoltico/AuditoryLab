@@ -135,7 +135,7 @@ export component ParameterControl inherits VerticalBox {
         // Dragging replaces the value binding; keep following committed values.
         property <float> committed: root.parameter.position;
             changed committed => { self.value = self.committed; }
-            accessible-label: root.context + ": " + root.parameter.label + Terms.caption-slider;
+            accessible-label: root.context + Terms.caption-colon-separator + root.parameter.label + Terms.caption-slider;
             changed(value) => {
                 root.slide(root.parameter.key, value);
             }
@@ -156,7 +156,7 @@ export component ParameterControl inherits VerticalBox {
                 edits-suspended: root.edits-suspended;
                 staged: root.parameter.staged;
                 horizontal-stretch: 0;
-                accessible-label: root.context + ": " + root.parameter.label;
+                accessible-label: root.context + Terms.caption-colon-separator + root.parameter.label;
                 accessible-description: root.parameter.diagnostic != "" ? root.parameter.diagnostic
                     : root.parameter.help;
                 restore(owner) => { root.restore(owner); }
@@ -180,7 +180,7 @@ export component ParameterControl inherits VerticalBox {
         wrap: word-wrap;
         min-width: 0px;
         vertical-stretch: 0;
-        accessible-label: root.context + ": " + root.parameter.label + " · " +
+        accessible-label: root.context + Terms.caption-colon-separator + root.parameter.label + Terms.caption-dot-separator +
             root.parameter.diagnostic;
         accessible-live-region: polite;
     }

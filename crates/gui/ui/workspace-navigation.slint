@@ -8,13 +8,12 @@ import { Terms } from "vocabulary.slint";
 export component WorkspaceNavigation inherits FocusScope {
     in property <int> current;
     in property <length> text-size:13px;
-    private property <string> start-label: "Start here";
     private property <[string]> destinations: [
         Views.library,
         Views.workbench,
         Views.device-check,
         Views.recordings,
-        root.start-label,
+        Terms.caption-start-here,
     ];
     private property <int> last: root.destinations.length - 1;
     callback selected(int);

@@ -1,4 +1,5 @@
 //! sound presentation.
+use crate::plural::Cardinal;
 use crate::{compact_number, format_dbfs};
 use auditorylab_core::{
     CarrierFacts, ChannelRouting, ModulationFacts, Observation, ParameterId, PhaseRate, PulseFacts,
@@ -34,23 +35,27 @@ pub(crate) fn pulse_spec(p: auditorylab_core::PulseSpec) -> String {
     )
 }
 pub(crate) fn pulse_detail(p: PulseFacts) -> String {
-    format!(
-        "{} · realized {} frame{} ({} ms), rise/fall {} / {} frames at {} Hz · derived nominal \
-            duty {}%",
-        pulse_spec(auditorylab_core::PulseSpec {
-            rate_hz: auditorylab_core::Finite::new(p.rate_hz)
-                .unwrap_or_else(|| unreachable!("validated pulse rate")),
-            width: p.width,
-            shape: p.shape
-        }),
-        p.width_frames,
-        if p.width_frames == 1 { "" } else { "s" },
-        compact_number(p.realized_width_seconds() * 1000.0),
-        p.edge_frames[0],
-        p.edge_frames[1],
-        p.sample_rate.hz(),
-        compact_number(p.nominal_duty() * 100.0)
-    )
+    let requested = pulse_spec(auditorylab_core::PulseSpec {
+        rate_hz: auditorylab_core::Finite::new(p.rate_hz)
+            .unwrap_or_else(|| unreachable!("validated pulse rate")),
+        width: p.width,
+        shape: p.shape,
+    });
+    let frames = p.width_frames;
+    let duration = compact_number(p.realized_width_seconds() * 1000.0);
+    let [rise, fall] = p.edge_frames;
+    let rate = p.sample_rate.hz();
+    let duty = compact_number(p.nominal_duty() * 100.0);
+    match Cardinal::english(frames) {
+        Cardinal::One => format!(
+            "{requested} · realized {frames} frame ({duration} ms), rise/fall {rise} / {fall} frames \
+             at {rate} Hz · derived nominal duty {duty}%"
+        ),
+        Cardinal::Other => format!(
+            "{requested} · realized {frames} frames ({duration} ms), rise/fall {rise} / {fall} frames \
+             at {rate} Hz · derived nominal duty {duty}%"
+        ),
+    }
 }
 
 pub(crate) fn pulse_brief(p: PulseFacts) -> String {
@@ -600,7 +605,7 @@ mod tests {
         );
         assert_eq!(
             crate::numbers::format(NumberStyle::Decibels, f64::NEG_INFINITY),
-            "−∞"
+            "-∞"
         );
     }
 

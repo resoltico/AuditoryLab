@@ -1,4 +1,5 @@
 //! Shared collection rows, query descriptions and document-location wording.
+use crate::plural::Cardinal;
 use crate::workspace::{LibraryFacetText, LibraryRowText};
 use std::fmt::Write as _;
 
@@ -28,8 +29,11 @@ pub fn entry_studied_for(entry: &EntrySummary) -> String {
 #[must_use]
 pub fn group_heading(group: &auditorylab_app::discovery::collection::ResultGroup) -> String {
     let count = group.keys.len();
-    let noun = if count == 1 { "sound" } else { "sounds" };
-    format!("{} · {count} unique {noun}", group_label(&group.label))
+    let label = group_label(&group.label);
+    match Cardinal::english(count) {
+        Cardinal::One => format!("{label} · {count} unique sound"),
+        Cardinal::Other => format!("{label} · {count} unique sounds"),
+    }
 }
 /// Render a semantic row, without executing queries or selecting recipe ownership.
 pub fn row(
@@ -197,15 +201,15 @@ pub fn facet(facet: &auditorylab_app::workspace::LibraryFacetView) -> LibraryFac
 }
 pub(crate) fn overview(query: &CatalogQuery, visible: usize, complete: bool) -> String {
     let q = query;
-    let sounds = if visible == 1 {
-        "unique sound"
-    } else {
-        "unique sounds"
-    };
-    let count = if complete {
-        format!("{visible} {sounds}")
-    } else {
-        format!("{visible} {sounds} · some saved sounds could not be read")
+    let count = match (Cardinal::english(visible), complete) {
+        (Cardinal::One, true) => format!("{visible} unique sound"),
+        (Cardinal::Other, true) => format!("{visible} unique sounds"),
+        (Cardinal::One, false) => {
+            format!("{visible} unique sound · some saved sounds could not be read")
+        }
+        (Cardinal::Other, false) => {
+            format!("{visible} unique sounds · some saved sounds could not be read")
+        }
     };
     if *q == q.cleared_filters() {
         count

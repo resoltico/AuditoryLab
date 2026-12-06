@@ -16,9 +16,9 @@ pub enum RecordingError {
     Decode { packet: u64, cause: String },
     /// The container has no audio track.
     NoAudioTrack,
-    /// Fewer than two seconds of samples are available in the requested window.
+    /// The window contains too few samples for measurement.
     TooShort,
-    /// The requested analysis length is shorter than two seconds.
+    /// The requested start or duration is invalid.
     InvalidWindow,
     /// Analysis supports mono and stereo recordings only.
     UnsupportedChannels { channels: usize },

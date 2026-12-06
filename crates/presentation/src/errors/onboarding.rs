@@ -1,6 +1,12 @@
 //! Actionable, nonblocking orientation preference notices.
 use super::{Explain, IoOperation, path_text, publication};
 
+/// A short heading for failures and storage warnings about the orientation preference.
+pub const ONBOARDING_NOTICE_TITLE: &str = "Start here preference notice";
+/// Short notice shown before the user opens the full outcome and recovery details.
+pub const ONBOARDING_NOTICE_SUMMARY: &str =
+    "There is a Start here preference notice. Open Details for the outcome and recovery options.";
+
 impl Explain for auditorylab_app::onboarding::Problem {
     fn explain(&self) -> String {
         use auditorylab_app::onboarding::Problem as P;

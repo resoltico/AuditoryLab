@@ -41,7 +41,7 @@ export component Lane inherits Rectangle {
     positive := Text {
         x: root.tick-x;
         y: root.axis-row-height * 0.5 - self.preferred-height / 2;
-        text: "+" + root.limit;
+        text: Terms.caption-positive-sign + root.limit;
         color: #c6d0df;
         font-size: root.ui-size;
     }
@@ -49,7 +49,7 @@ export component Lane inherits Rectangle {
     zero := Text {
         x: root.tick-x;
         y: root.axis-row-height * 1.5 - self.preferred-height / 2;
-        text: "0";
+        text: Terms.caption-axis-zero;
         color: #c6d0df;
         font-size: root.ui-size;
     }
@@ -57,7 +57,7 @@ export component Lane inherits Rectangle {
     negative := Text {
         x: root.tick-x;
         y: root.axis-row-height * 2.5 - self.preferred-height / 2;
-        text: "−" + root.limit;
+        text: Terms.caption-minus-sign + root.limit;
         color: #c6d0df;
         font-size: root.ui-size;
     }
@@ -208,7 +208,7 @@ export component MonitorPanel inherits VerticalBox {
                 vertical-stretch: 0;
 
                 Text {
-                    text: "−" + root.data.spanlabel;
+                    text: Terms.caption-minus-sign + root.data.spanlabel;
                 }
 
                 Rectangle {

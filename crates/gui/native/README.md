@@ -33,7 +33,6 @@ Native waits and task-owned cleanup are bounded; CI also limits the outer proces
 
 X11 parent qualification obtains the showing main window's nonzero XID independently from the native X server using its exact process ID and title before every chooser request. It parses the first parent argument of each actual portal OpenFile call and requires that exact observed XID; captions, options and unrelated messages cannot substitute. The current native GTK chooser's XID/PID and `WM_TRANSIENT_FOR` are recorded; a published transient must identify that same main XID, while an unavailable property is explicit. Literal empty, zero, foreign and decoy controls run in the fast lint gate. These parser controls do not replace a source-bound native session.
 
-
 ## Wayland Details parent
 
 In a nested Sway session, run the debug app with the initialized isolated library used above and use the session’s `WAYLAND_DISPLAY` and set `WAYLAND_DEBUG=client`. Open Audio Details from the Workbench. Interact with the main window while Details is open. Close and reopen Details and verify that main-window input still works. In the client protocol trace, each newly shown Details toplevel must send `xdg_toplevel.set_parent` with the current main toplevel. To check stacking, overlap both windows, focus the main window, and inspect which window the compositor draws on top. On Sway 1.9, Details stayed above a tiled main window. With both windows floating, focusing the main window raised it above Details. Record the source identity, compositor version, window layout, observed stacking and native trace. The automatic portal check above verifies a separate protocol operation.
@@ -41,3 +40,5 @@ In a nested Sway session, run the debug app with the initialized isolated librar
 ## macOS Dock Quit operator check
 
 Start a build with an isolated home and library. Make an unsaved recipe edit. Choose Quit from the app's Dock menu, then Cancel, and verify that the window and edit stay open. Choose Dock Quit again, then Discard, and verify that the process exits. Record the source identity and both outcomes. This exercises AppKit termination through Winit's delegate.
+
+The [2026-12-06 operator record](https://github.com/resoltico/AuditoryLab/issues/47) covers Cancel and repeated Discard through an AppKit quit Apple event on `6854a76`.

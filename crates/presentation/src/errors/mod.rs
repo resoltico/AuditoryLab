@@ -357,6 +357,7 @@ pub trait Explain {
 }
 
 mod onboarding;
+pub use onboarding::{ONBOARDING_NOTICE_SUMMARY, ONBOARDING_NOTICE_TITLE};
 struct Human<'a, T>(&'a T);
 impl Explain for FileError {
     fn explain(&self) -> String {
@@ -471,12 +472,16 @@ impl std::fmt::Display for Human<'_, auditorylab_app::services::playback::Device
                 )
             }
             auditorylab_app::services::playback::DeviceError::TooFewChannels { channels } => {
-                write!(
-                    f,
-                    "the default output device has {channels} channel{}; stereo output needs two \
-                        digital channels",
-                    if *channels == 1 { "" } else { "s" }
-                )
+                match crate::plural::Cardinal::english(*channels) {
+                    crate::plural::Cardinal::One => write!(
+                        f,
+                        "the default output device has {channels} channel; stereo output needs two digital channels"
+                    ),
+                    crate::plural::Cardinal::Other => write!(
+                        f,
+                        "the default output device has {channels} channels; stereo output needs two digital channels"
+                    ),
+                }
             }
             auditorylab_app::services::playback::DeviceError::InvalidTiming => {
                 write!(f, "the audio backend supplied invalid playback timing")
@@ -731,11 +736,11 @@ impl Explain for auditorylab_app::recording::RecordingError {
                 crate::display_scalar(cause)
             ),
             E::NoAudioTrack => "the recording contains no audio track".into(),
-            E::TooShort => "the analysis window needs at least two seconds of audio".into(),
-            E::InvalidWindow => {
-                "analysis needs unsigned whole seconds: start 0–86400, duration 2–3600 (blank: 600)"
-                    .into()
-            }
+            E::TooShort => format!(
+                "the analysis window needs at least {} seconds of audio",
+                auditorylab_core::measurement::MIN_MEASUREMENT_SECONDS
+            ),
+            E::InvalidWindow => crate::recording::invalid_window(),
             E::Measurement(error) => error.explain(),
             E::BudgetExceeded { resource } => {
                 format!("recording analysis exceeded its {resource} work budget")
@@ -753,7 +758,10 @@ impl Explain for auditorylab_core::measurement::MeasurementError {
         use auditorylab_core::measurement::MeasurementError as E;
         match self {
             E::UnsupportedChannels { channels } => format!("sample measurement has {channels} channels; mono or stereo is required"),
-            E::TooShort => "sample measurement needs two seconds and a complete fitting FFT prefix".into(),
+            E::TooShort => format!(
+                "sample measurement needs {} seconds and a complete fitting FFT prefix",
+                auditorylab_core::measurement::MIN_MEASUREMENT_SECONDS
+            ),
             E::InvalidFrame => "sample measurement frame has invalid channels, a nonfinite sample, or exceeds its admitted extent".into(),
             E::Cancelled => "sample measurement cancelled; no partial findings were published".into(),
             E::BudgetExceeded => "sample measurement exceeds its frame work budget".into(),

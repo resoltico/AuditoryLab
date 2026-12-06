@@ -1,7 +1,9 @@
 //! Streaming Welch measurements of mono or stereo digital samples, without I/O.
 use super::{
-    AnalysisWindow, EarDifference, EnergyShare, EnvelopeBand, MeasurementError, Pulsing,
-    PulsingCause, SampleAnalysis, SampleFacts, SpectrumPoint, Stereo, Tone,
+    AnalysisWindow, EarDifference, EnergyShare, EnvelopeBand, MIN_MEASUREMENT_SECONDS,
+    MINIMUM_PEAK_RELATIVE_POWER, MeasurementError, Pulsing, PulsingCause, SPECTRUM_CHART_RANGE_HZ,
+    SPECTRUM_PSD_FLOOR, SampleAnalysis, SampleFacts, SpectrumPoint, Stereo, TONE_PEAK_RANGE_HZ,
+    Tone,
 };
 use crate::rhythm::Band;
 use realfft::{RealFftPlanner, RealToComplex, num_complex::Complex};
@@ -42,7 +44,7 @@ impl Measurement {
         if !(1..=2).contains(&channels) {
             return Err(MeasurementError::UnsupportedChannels { channels });
         }
-        if rate < 1000 || frames < u64::from(rate) * 2 {
+        if rate < 1000 || frames < u64::from(rate) * u64::from(MIN_MEASUREMENT_SECONDS) {
             return Err(MeasurementError::TooShort);
         }
         if frames > (1_u64 << 32) {
@@ -111,7 +113,7 @@ impl Measurement {
         mut self,
         cancel: &impl Fn() -> bool,
     ) -> Result<SampleAnalysis, MeasurementError> {
-        if self.frames < u64::from(self.rate) * 2
+        if self.frames < u64::from(self.rate) * u64::from(MIN_MEASUREMENT_SECONDS)
             || self.spectra[0].buffer.len() < self.spectra[0].window.len()
         {
             return Err(MeasurementError::TooShort);
@@ -134,7 +136,10 @@ impl Measurement {
             .iter()
             .enumerate()
             .flat_map(|(channel, spectrum)| {
-                let peaks = spectrum.peaks(0.0, 2000.0, 12.0);
+                let peaks = {
+                    let [low, high] = TONE_PEAK_RANGE_HZ;
+                    spectrum.peaks(low, high, 12.0)
+                };
                 let strongest = peaks.first().map_or(0.0, |peak| peak.power);
                 peaks.into_iter().map(move |peak| Tone {
                     channel,
@@ -469,7 +474,7 @@ impl Welch {
                 || hz - resolution / 2.0 > *accepted.end()
                 || power <= self.psd[bin - 1]
                 || power < self.psd[bin + 1]
-                || power <= strongest * 1e-8
+                || power <= strongest * MINIMUM_PEAK_RELATIVE_POWER
                 || power <= 1e-24
             {
                 continue;
@@ -530,9 +535,11 @@ impl Welch {
     fn chart(&self) -> Vec<SpectrumPoint> {
         // At most 400 log-spaced buckets, retaining narrow peaks for the native chart.
         let mut chart = Vec::new();
+        let [first_hz, last_hz] = SPECTRUM_CHART_RANGE_HZ;
+        let ratio = last_hz / first_hz;
         for bucket in 0..400 {
-            let low = 20.0 * 100.0_f64.powf(f64::from(bucket) / 400.0);
-            let high = 20.0 * 100.0_f64.powf(f64::from(bucket + 1) / 400.0);
+            let low = first_hz * ratio.powf(f64::from(bucket) / 400.0);
+            let high = first_hz * ratio.powf(f64::from(bucket + 1) / 400.0);
             if low >= self.rate / 2.0 {
                 break;
             }
@@ -541,7 +548,9 @@ impl Welch {
             let power = self.psd[start..=end].iter().copied().fold(0.0, f64::max);
             chart.push(SpectrumPoint {
                 hz: (low * high).sqrt(),
-                dbfs_per_hz: power_db(power).unwrap_or(-160.0).max(-160.0),
+                dbfs_per_hz: power_db(power)
+                    .unwrap_or(SPECTRUM_PSD_FLOOR)
+                    .max(SPECTRUM_PSD_FLOOR),
             });
         }
         chart

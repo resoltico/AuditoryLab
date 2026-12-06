@@ -25,6 +25,64 @@ fn open(h: &Harness, path: &std::path::Path) {
     h.settle();
 }
 #[test]
+fn analysis_window_owner_drives_desktop_hint_and_chart_uses_core_scale() {
+    use auditorylab_app::core::measurement::{SPECTRUM_CHART_RANGE_HZ, SPECTRUM_PSD_FLOOR};
+    use auditorylab_app::recording::AnalysisOptions;
+
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("silent.wav");
+    silence_file(&path, 4_000);
+    let h = Harness::new();
+    let ui = h.ui();
+    ui.invoke_tab_changed(3);
+    open(&h, &path);
+    let options = AnalysisOptions::default();
+    let hint = format!(
+        "Start and at-most length in whole seconds (blank: {} and {})",
+        options.start_seconds,
+        options.effective_seconds(),
+    );
+    let item = labelled(ui, &hint);
+    assert_eq!(
+        item.accessible_string_property(AccessibleStringProperty::Label)
+            .as_deref(),
+        Some(hint.as_str())
+    );
+    let terms = ui.global::<crate::generated::Terms>();
+    assert_eq!(
+        terms.get_caption_analysis_start_default(),
+        options.start_seconds.to_string()
+    );
+    assert_eq!(
+        terms.get_caption_analysis_length_default(),
+        options.effective_seconds().to_string()
+    );
+
+    ui.invoke_analyze_recording("0".into(), "2".into());
+    h.wait_for_files();
+    h.settle();
+    let [low, high] = SPECTRUM_CHART_RANGE_HZ;
+    let title = format!("Spectrum · {low}–{high} Hz (log scale) · left blue, right orange");
+    let spectrum = reveal_scrolled_control(&h, &title, "Recording content");
+    assert_eq!(
+        spectrum
+            .accessible_string_property(AccessibleStringProperty::Label)
+            .as_deref(),
+        Some(title.as_str())
+    );
+    assert_eq!(terms.get_caption_spectrum_low(), format!("{low:.0} Hz"));
+    assert_eq!(
+        terms.get_caption_spectrum_center(),
+        format!("{:.0} Hz", (low * high).sqrt())
+    );
+    assert_eq!(terms.get_caption_spectrum_high(), format!("{high:.0} Hz"));
+    assert_eq!(
+        terms.get_caption_spectrum_density(),
+        format!("PSD · 0 dBFS/Hz at top · {SPECTRUM_PSD_FLOOR:.0} dBFS/Hz at bottom")
+    );
+}
+
+#[test]
 fn nonzero_facts_survive_cancel_and_clear_for_a_different_recording() {
     let base = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/tmp");
     std::fs::create_dir_all(&base).unwrap();

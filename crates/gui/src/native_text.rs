@@ -109,8 +109,9 @@ impl CommandProblem {
     }
 }
 
-/// Populate the product metadata before a native window is shown.
-pub(crate) fn initialize_identity(terms: &crate::generated::Terms<'_>) {
+/// Populate product metadata and shared typography before showing a native window.
+pub(crate) fn initialize_window_terms(terms: &crate::generated::Terms<'_>) {
+    terms.set_caption_minus_sign(auditorylab_presentation::numbers::MINUS_SIGN.into());
     let identity = &auditorylab_app::identity::BUILD_IDENTITY;
     terms.set_caption_product_name(identity.name.into());
     terms.set_caption_copyright(identity.copyright.into());

@@ -81,7 +81,7 @@ fn monitor_drawer_and_focused_window_layout() {
         &ui.global::<crate::generated::ViewCaptions>(),
         auditorylab_app::vocabulary::EditorStatus::UnmodifiedDraft,
     );
-    crate::native_text::initialize_identity(&ui.global::<crate::generated::Terms>());
+    crate::native_text::initialize_window_terms(&ui.global::<crate::generated::Terms>());
     ui.set_can_change_waveform(true);
     ui.set_monitor_open(true);
     ui.set_ui_family(typography::resolve().family.into());
@@ -234,7 +234,7 @@ fn assert_monitor_lane_geometry(
     ui.set_monitor_open(true);
     ui.invoke_resize_monitor(270.0);
     let window = MonitorWindow::new().unwrap();
-    crate::native_text::initialize_identity(&window.global::<crate::generated::Terms>());
+    crate::native_text::initialize_window_terms(&window.global::<crate::generated::Terms>());
     crate::adapter::project_captions(
         &window.global::<crate::generated::ViewCaptions>(),
         auditorylab_app::vocabulary::EditorStatus::UnmodifiedDraft,
@@ -358,7 +358,7 @@ fn assert_focused_monitor_reachable(
 
 fn assert_monitor_warning_accessibility(ui: &MainWindow) {
     let window = MonitorWindow::new().unwrap();
-    crate::native_text::initialize_identity(&window.global::<crate::generated::Terms>());
+    crate::native_text::initialize_window_terms(&window.global::<crate::generated::Terms>());
     crate::adapter::project_captions(
         &window.global::<crate::generated::ViewCaptions>(),
         auditorylab_app::vocabulary::EditorStatus::UnmodifiedDraft,
@@ -453,7 +453,7 @@ fn assert_audio_controls_keep_stop_visible(
     use slint::platform::{PointerEventButton, WindowEvent};
 
     let controls = AudioControlsWindow::new().unwrap();
-    crate::native_text::initialize_identity(&controls.global::<crate::generated::Terms>());
+    crate::native_text::initialize_window_terms(&controls.global::<crate::generated::Terms>());
     controls.set_ui_family(typography::resolve().family.into());
     controls.set_active(true);
     controls
@@ -536,7 +536,7 @@ fn transport_controls_keep_their_geometry_while_labels_and_clock_change() {
         &ui.global::<crate::generated::ViewCaptions>(),
         auditorylab_app::vocabulary::EditorStatus::UnmodifiedDraft,
     );
-    crate::native_text::initialize_identity(&ui.global::<crate::generated::Terms>());
+    crate::native_text::initialize_window_terms(&ui.global::<crate::generated::Terms>());
     ui.set_ui_family(typography::resolve().family.into());
     ui.set_transport_labels(slint::ModelRc::new(VecModel::from(
         crate::labels::transport_labels()
@@ -641,7 +641,7 @@ fn a_finished_export_leaves_no_control_under_cancel_export() {
         &ui.global::<crate::generated::ViewCaptions>(),
         auditorylab_app::vocabulary::EditorStatus::UnmodifiedDraft,
     );
-    crate::native_text::initialize_identity(&ui.global::<crate::generated::Terms>());
+    crate::native_text::initialize_window_terms(&ui.global::<crate::generated::Terms>());
     ui.set_status("Exporting WAV".into());
     ui.set_exporting(true);
     ui.global::<crate::generated::Actions>()
@@ -679,7 +679,7 @@ fn absent_recipe_texts_leave_no_gap() {
         &ui.global::<crate::generated::ViewCaptions>(),
         auditorylab_app::vocabulary::EditorStatus::UnmodifiedDraft,
     );
-    crate::native_text::initialize_identity(&ui.global::<crate::generated::Terms>());
+    crate::native_text::initialize_window_terms(&ui.global::<crate::generated::Terms>());
     ui.set_has_results(true);
     ui.set_sound_title("Title".into());
     ui.set_structure("Structure".into());
@@ -762,7 +762,7 @@ fn unbreakable_text_never_widens_the_documents() {
         &ui.global::<crate::generated::ViewCaptions>(),
         auditorylab_app::vocabulary::EditorStatus::UnmodifiedDraft,
     );
-    crate::native_text::initialize_identity(&ui.global::<crate::generated::Terms>());
+    crate::native_text::initialize_window_terms(&ui.global::<crate::generated::Terms>());
     ui.show().unwrap();
     ui.window().set_size(slint::LogicalSize::new(1100.0, 900.0));
     let long = "Supercalifragilisticexpialidocious_".repeat(30);
@@ -807,7 +807,7 @@ fn about_geometry_keeps_identity_icon_and_actions_visible_at_font_and_display_sc
 
     install();
     let about = AboutWindow::new().unwrap();
-    crate::native_text::initialize_identity(&about.global::<crate::generated::Terms>());
+    crate::native_text::initialize_window_terms(&about.global::<crate::generated::Terms>());
     about.set_identity("Version 0.4.0 (0123456789ab)".into());
     about.show().unwrap();
     for scale in [1.0, 2.0] {
@@ -890,7 +890,7 @@ fn incomplete_filtered_count_header_fits_large_text_in_compact_window() {
         &ui.global::<crate::generated::ViewCaptions>(),
         auditorylab_app::vocabulary::EditorStatus::UnmodifiedDraft,
     );
-    crate::native_text::initialize_identity(&ui.global::<crate::generated::Terms>());
+    crate::native_text::initialize_window_terms(&ui.global::<crate::generated::Terms>());
     ui.set_ui_family(typography::resolve().family.into());
     ui.set_ui_size(26.0);
     ui.set_library_overview(
@@ -1091,7 +1091,7 @@ fn assert_lane_plot(
     let zero = labels.iter().find(|(label, _)| label == "0").unwrap().1;
     let negative = labels
         .iter()
-        .find(|(label, _)| label.starts_with('−'))
+        .find(|(label, _)| label.starts_with('-'))
         .unwrap()
         .1;
     let plot = plot.expect("the actual generated lane contains its sample path");

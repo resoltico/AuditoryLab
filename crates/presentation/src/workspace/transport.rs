@@ -151,21 +151,24 @@ pub fn edit_refusal_description(value: auditorylab_app::document::editing::EditR
                 (true, false) => format!("the {}-component limit", Sound::MAX_COMPONENTS),
                 _ => format!("the {}-voice limit", Sound::MAX_VOICES),
             };
-            format!(
-                "This sound uses {voices} of {} voices in {components} components. {} \
-                    {additional_voices} more {}, which would exceed {limit}.",
-                Sound::MAX_VOICES,
-                if additional_voices == 2 {
-                    "A pair uses two voices, so adding one needs"
-                } else {
-                    "Adding a component needs"
-                },
-                if additional_voices == 1 {
-                    "voice"
-                } else {
-                    "voices"
-                }
-            )
+            let capacity = Sound::MAX_VOICES;
+            match (
+                crate::plural::Cardinal::english(additional_voices),
+                additional_voices,
+            ) {
+                (crate::plural::Cardinal::One, _) => format!(
+                    "This sound uses {voices} of {capacity} voices in {components} components. \
+                    Adding a component needs {additional_voices} more voice, which would exceed {limit}."
+                ),
+                (crate::plural::Cardinal::Other, 2) => format!(
+                    "This sound uses {voices} of {capacity} voices in {components} components. \
+                    A pair uses two voices, so adding one needs {additional_voices} more voices, which would exceed {limit}."
+                ),
+                (crate::plural::Cardinal::Other, _) => format!(
+                    "This sound uses {voices} of {capacity} voices in {components} components. \
+                    Adding a component needs {additional_voices} more voices, which would exceed {limit}."
+                ),
+            }
         }
         EditRefusal::NothingRemoved => "No removed component is waiting to be restored.".into(),
         EditRefusal::IdentitiesExhausted => {

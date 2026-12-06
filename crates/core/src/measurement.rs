@@ -1,6 +1,17 @@
 //! Pure digital sample measurements and findings; no device, file or job access.
 use crate::rhythm::Band;
 
+/// Shortest supported sample measurement, in whole seconds.
+pub const MIN_MEASUREMENT_SECONDS: u32 = 2;
+/// Peaks at or below this fraction of the strongest spectral bin are omitted.
+pub const MINIMUM_PEAK_RELATIVE_POWER: f64 = 1e-8;
+/// Nominal search range for tone peaks, in hertz.
+pub const TONE_PEAK_RANGE_HZ: [f64; 2] = [0.0, 2000.0];
+/// Logarithmic display range for the power spectrum, in hertz.
+pub const SPECTRUM_CHART_RANGE_HZ: [f64; 2] = [20.0, TONE_PEAK_RANGE_HZ[1]];
+/// Lowest power spectral density reported by the spectrum chart.
+pub const SPECTRUM_PSD_FLOOR: f64 = -160.0;
+
 /// Window actually measured, in the decoded sample timeline.
 #[derive(Debug, Clone, PartialEq)]
 pub struct AnalysisWindow {
