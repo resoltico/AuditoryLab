@@ -6693,14 +6693,14 @@ fn assert_energy_rows_announced_once(h: &Harness) {
 // Identify the existing track rectangles, excluding other backgrounds that move
 // or resize as the findings and scroll position change. Zero-width fills do not count.
 fn energy_track_count(ui: &MainWindow) -> usize {
+    use slint::private_unstable_api::re_exports::{BasicBorderRectangle, Rectangle};
+
     let mut count = 0;
-    let window = WindowInner::from_pub(ui.window());
-    let _ = window.window_item_rc().unwrap().visit_descendants(|item| {
+    labelled(ui, "Recording content").visit_descendants(|item| {
         let geometry = item.geometry();
         if item.is_visible()
-            && item
-                .downcast::<slint::private_unstable_api::re_exports::Rectangle>()
-                .is_some()
+            && (item.downcast::<BasicBorderRectangle>().is_some()
+                || item.downcast::<Rectangle>().is_some())
             && (geometry.size.height - 8.0).abs() < 0.01
             && geometry.size.width > 100.0
         {

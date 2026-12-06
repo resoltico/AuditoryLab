@@ -60,6 +60,7 @@ export component RecordingsPane inherits Rectangle {
 
         VerticalBox {
             width: recordings-scroll.visible-width;
+            alignment: start;
             padding: 16px;
             spacing: 14px;
 
@@ -318,7 +319,7 @@ export component RecordingsPane inherits Rectangle {
                         if share.defined: Rectangle {
                             height: 8px;
                             border-width: 1px;
-                            border-color: Palette.border;
+                            border-color: Palette.foreground.with-alpha(0.45);
 
                             Rectangle {
                                 x: 0px;
