@@ -194,7 +194,7 @@ fn spectrum_limits_use_core_thresholds_and_print_channel_counts_in_english() {
                 .lines()
                 .any(|line| line == format!("1000 Hz · {count}"))
         );
-        let peak_db = 10.0 * MINIMUM_PEAK_RELATIVE_POWER.log10();
+        let peak_db = 10.0 * MINIMUM_RELATIVE_SPECTRAL_POWER.log10();
         let envelope_db = 10.0 * analyzed.minimum_envelope_relative_power.log10();
         assert!(
             text.limits

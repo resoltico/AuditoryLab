@@ -2,19 +2,37 @@
 use super::*;
 
 fn silence_file(path: &std::path::Path, rate: u32) {
-    use std::io::Write;
-    let bytes = rate * 6 * 2;
-    let mut file = std::fs::File::create(path).unwrap();
+    pcm_file(path, rate, |_| [0]);
+}
+
+pub(super) fn pcm_file<const CHANNELS: usize>(
+    path: &std::path::Path,
+    rate: u32,
+    samples: impl Fn(u32) -> [i16; CHANNELS],
+) {
+    use std::io::{BufWriter, Write};
+    let channels = u16::try_from(CHANNELS).unwrap();
+    let frames = rate * 6;
+    let bytes = frames * 2 * u32::from(channels);
+    let mut file = BufWriter::new(std::fs::File::create(path).unwrap());
     file.write_all(b"RIFF").unwrap();
     file.write_all(&(36 + bytes).to_le_bytes()).unwrap();
-    file.write_all(b"WAVEfmt \x10\0\0\0\x01\0\x01\0").unwrap();
+    file.write_all(b"WAVEfmt \x10\0\0\0\x01\0").unwrap();
+    file.write_all(&channels.to_le_bytes()).unwrap();
     file.write_all(&rate.to_le_bytes()).unwrap();
-    file.write_all(&(rate * 2).to_le_bytes()).unwrap();
-    file.write_all(b"\x02\0\x10\0data").unwrap();
+    file.write_all(&(rate * 2 * u32::from(channels)).to_le_bytes())
+        .unwrap();
+    file.write_all(&(channels * 2).to_le_bytes()).unwrap();
+    file.write_all(b"\x10\0data").unwrap();
     file.write_all(&bytes.to_le_bytes()).unwrap();
-    file.set_len(u64::from(bytes) + 44).unwrap();
+    for frame in 0..frames {
+        for sample in samples(frame) {
+            file.write_all(&sample.to_le_bytes()).unwrap();
+        }
+    }
+    file.flush().unwrap();
 }
-fn open(h: &Harness, path: &std::path::Path) {
+pub(super) fn open(h: &Harness, path: &std::path::Path) {
     h.ui().invoke_open_recording();
     let [Request::Path(prompt, PathPurpose::OpenRecording, None)] = h.take()[..] else {
         panic!("actual production open request")

@@ -100,7 +100,14 @@ fn wording_violations(path: &str, source: String) -> Result<Vec<String>> {
             ),
             _ => continue,
         };
-        let Some(name) = name.filter(|name| WORDING_PROPERTIES.contains(&name.as_str())) else {
+        let Some(name) = name.filter(|name| {
+            WORDING_PROPERTIES.contains(&name.as_str())
+                || matches!(
+                    (path, name.as_str()),
+                    ("crates/gui/ui/main.slint", "scale-label")
+                        | ("crates/gui/ui/monitor.slint", "limit")
+                )
+        }) else {
             continue;
         };
         if let Some(literal) = value.as_ref().and_then(wording_literal) {
@@ -185,6 +192,23 @@ mod tests {
                     .unwrap()
                     .len(),
                 1
+            );
+        }
+    }
+
+    #[test]
+    fn waveform_axis_aliases_reject_literal_defaults() {
+        for (path, property) in [
+            ("crates/gui/ui/main.slint", "scale-label"),
+            ("crates/gui/ui/monitor.slint", "limit"),
+        ] {
+            let source = format!(r#"component Plot {{ in property <string> {property}: "1"; }}"#);
+            let violations = wording_violations(path, source.clone()).unwrap();
+            assert_eq!(violations.len(), 1);
+            assert!(violations[0].contains(&format!("{property} has a string literal")));
+            assert_eq!(
+                wording_violations("crates/gui/ui/another.slint", source).unwrap(),
+                [] as [String; 0]
             );
         }
     }

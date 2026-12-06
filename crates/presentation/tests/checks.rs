@@ -86,6 +86,7 @@ fn measured_findings_state_the_device_check_comparison_and_all_measurement_limit
     let f = recording::findings(&measured.analysis, Some(60.0));
     assert!(
         f.low_tones
+            .interpretation
             .contains("lowest tone you reported hearing (60 Hz)")
     );
     assert!(f.facts.contains("Envelope window:"));
@@ -98,7 +99,12 @@ fn measured_findings_state_the_device_check_comparison_and_all_measurement_limit
         assert!(f.limits.contains(limit), "{}", f.limits);
     }
     let without_check = recording::findings(&measured.analysis, None);
-    assert!(!without_check.low_tones.contains("reported hearing"));
+    assert!(
+        !without_check
+            .low_tones
+            .interpretation
+            .contains("reported hearing")
+    );
 }
 
 #[expect(
@@ -292,15 +298,16 @@ fn common_energy_rows_own_selection_and_channel_threshold_order() {
         "Right · below 100 Hz: undefined (digital silence)",
         "Right · below 300 Hz: 50.0%",
     ];
-    let rows = recording::energy_rows(&samples)
-        .map(|share| recording::energy_row(share, 2))
+    let findings = recording::findings(&samples, None);
+    let rows = findings
+        .low_tones
+        .rows
+        .iter()
+        .map(|row| row.label.as_str())
         .collect::<Vec<_>>();
     assert_eq!(rows, expected);
     assert_eq!(
-        recording::findings(&samples, None)
-            .low_tones
-            .lines()
-            .collect::<Vec<_>>(),
+        findings.low_tones.description().lines().collect::<Vec<_>>(),
         expected
     );
 }
@@ -343,6 +350,7 @@ fn current_device_context_reinterprets_retained_samples_without_mutation() {
             assert!(f.ears.contains(&device_check::channel_result(channels)));
             assert!(
                 f.low_tones
+                    .interpretation
                     .contains(&device_check::low_tone_result(low_tones))
             );
             assert_eq!(a, captured);

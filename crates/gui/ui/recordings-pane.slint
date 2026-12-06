@@ -331,8 +331,8 @@ export component RecordingsPane inherits Rectangle {
                             }
                         }
                     }
-                    Text {
-                        text: root.findings.low-tones;
+                    if root.findings.low-tone-interpretation != "": Text {
+                        text: root.findings.low-tone-interpretation;
                         wrap: word-wrap;
                         min-width: 0px;
                         accessible-role: text;

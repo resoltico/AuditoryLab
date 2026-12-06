@@ -1,9 +1,9 @@
 //! Streaming Welch measurements of mono or stereo digital samples, without I/O.
 use super::{
     AnalysisWindow, EarDifference, EnergyShare, EnvelopeBand, MIN_MEASUREMENT_SECONDS,
-    MINIMUM_PEAK_RELATIVE_POWER, MeasurementError, Pulsing, PulsingCause, SPECTRUM_CHART_RANGE_HZ,
-    SPECTRUM_PSD_FLOOR, SampleAnalysis, SampleFacts, SpectrumPoint, Stereo, TONE_PEAK_RANGE_HZ,
-    Tone,
+    MINIMUM_RELATIVE_SPECTRAL_POWER, MeasurementError, Pulsing, PulsingCause,
+    SPECTRUM_CHART_RANGE_HZ, SPECTRUM_PSD_FLOOR, SampleAnalysis, SampleFacts, SpectrumPoint,
+    Stereo, TONE_PEAK_RANGE_HZ, Tone,
 };
 use crate::rhythm::Band;
 use realfft::{RealFftPlanner, RealToComplex, num_complex::Complex};
@@ -474,7 +474,7 @@ impl Welch {
                 || hz - resolution / 2.0 > *accepted.end()
                 || power <= self.psd[bin - 1]
                 || power < self.psd[bin + 1]
-                || power <= strongest * MINIMUM_PEAK_RELATIVE_POWER
+                || power <= strongest * MINIMUM_RELATIVE_SPECTRAL_POWER
                 || power <= 1e-24
             {
                 continue;

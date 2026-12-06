@@ -6400,6 +6400,8 @@ fn recording_analysis_callbacks_project_all_findings_at_compact_large_text_size(
     assert!(findings.summary.contains("not creator intent"));
     assert!(!findings.left_trace.is_empty());
     assert_eq!(ui.get_recording_energy().row_count(), 8);
+    assert!(ui.get_recording_energy().iter().all(|share| share.defined));
+    assert_energy_rows_announced_once(&h);
     let captured = h.adapter.inspect(|w| w.recording_analysis().cloned());
     for (test, answer) in [
         ("tone_100_hz", "heard"),
@@ -6411,8 +6413,18 @@ fn recording_analysis_callbacks_project_all_findings_at_compact_large_text_size(
     h.settle();
     assert!(
         ui.get_recording_findings()
-            .low_tones
+            .low_tone_interpretation
             .contains("lowest tone you reported hearing (60 Hz)")
+    );
+    let low_tone_result = h
+        .adapter
+        .inspect(|w| w.device_check_view().assessment.low_tones);
+    assert!(
+        ui.get_recording_findings()
+            .low_tone_interpretation
+            .contains(&auditorylab_presentation::device_check::low_tone_result(
+                low_tone_result
+            ))
     );
     assert_eq!(
         h.adapter.inspect(|w| w.recording_analysis().cloned()),
@@ -6495,6 +6507,78 @@ fn recording_analysis_review_screenshots() {
             save_desktop_review_frame(ui, &destination, &format!("{name}-{section}"));
         }
     }
+
+    let stereo = destination.join("low-tone-stereo.wav");
+    let mono = destination.join("mono-silence.wav");
+    recording_report_tests::pcm_file(&stereo, 8_000, |frame| {
+        [
+            if frame % 200 < 100 { 8_000 } else { -8_000 },
+            if frame % 8 < 4 { 8_000 } else { -8_000 },
+        ]
+    });
+    recording_report_tests::pcm_file(&mono, 8_000, |_| [0]);
+    for (recording, name) in [(stereo, "stereo"), (mono, "mono-silence")] {
+        recording_report_tests::open(&h, &recording);
+        ui.invoke_analyze_recording("".into(), "".into());
+        h.wait_for_files();
+        h.settle();
+        assert_energy_rows_announced_once(&h);
+        let first = ui.get_recording_energy().row_data(0).unwrap();
+        for (width, height, size, layout) in
+            [(1280, 900, 13.0, "wide"), (680, 600, 26.0, "compact")]
+        {
+            ui.set_ui_size(size);
+            ui.window()
+                .set_size(slint::PhysicalSize::new(width, height));
+            h.settle();
+            reveal_scrolled_control(&h, first.label.as_str(), "Recording content");
+            save_desktop_review_frame(ui, &destination, &format!("{layout}-{name}-energy"));
+        }
+    }
+}
+
+#[test]
+fn empty_monitor_axis_labels_use_the_projected_full_scale() {
+    // The usual catalog automatically prepares a preview. An empty catalog
+    // exercises the no-capture path used before any waveform is available.
+    let h = Harness::with_catalog(Vec::new(), Capabilities::no_device_playback());
+    assert!(
+        h.adapter
+            .inspect(|workspace| workspace.output_view().capture.is_none())
+    );
+    let ui = h.ui();
+    assert_eq!(ui.get_scale_label(), "1");
+    assert_eq!(ui.get_monitor_data().limit, "1");
+    for channel in ["Left", "Right"] {
+        let caption = format!("{channel} samples, common symmetric scale ±1");
+        assert_eq!(
+            labelled(ui, &caption)
+                .accessible_string_property(AccessibleStringProperty::Label)
+                .as_deref(),
+            Some(caption.as_str())
+        );
+    }
+}
+
+fn assert_energy_rows_announced_once(h: &Harness) {
+    let reader = labelled(h.ui(), "Recording content");
+    let rows = h.ui().get_recording_energy();
+    for row in rows.iter() {
+        let mut count = 0;
+        reader.visit_descendants(|item| {
+            if item.is_accessible()
+                && let Some(label) =
+                    item.accessible_string_property(AccessibleStringProperty::Label)
+            {
+                count += label
+                    .lines()
+                    .filter(|line| *line == row.label.as_str())
+                    .count();
+            }
+            ControlFlow::<()>::Continue(())
+        });
+        assert_eq!(count, 1, "one accessibility occurrence of {}", row.label);
+    }
 }
 
 // Identify the existing track rectangles, excluding other backgrounds that move
@@ -6557,6 +6641,7 @@ fn undefined_and_zero_recording_energy_reach_production_projection_and_drawing()
         assert!(item.geometry().size.height > 0.0);
     }
 
+    assert_energy_rows_announced_once(&h);
     let undefined_tracks = energy_track_count(ui);
     let samples = h.adapter.inspect(|workspace| {
         workspace
@@ -6606,14 +6691,7 @@ fn undefined_and_zero_recording_energy_reach_production_projection_and_drawing()
         );
         assert!(item.geometry().size.height > 0.0);
     }
-    assert_eq!(
-        ui.get_recording_findings()
-            .low_tones
-            .lines()
-            .take(4)
-            .collect::<Vec<_>>(),
-        expected
-    );
+    assert_energy_rows_announced_once(&h);
     assert_eq!(
         energy_track_count(ui),
         undefined_tracks + 4,

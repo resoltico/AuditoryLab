@@ -3,8 +3,9 @@ use crate::rhythm::Band;
 
 /// Shortest supported sample measurement, in whole seconds.
 pub const MIN_MEASUREMENT_SECONDS: u32 = 2;
-/// Peaks at or below this fraction of the strongest spectral bin are omitted.
-pub const MINIMUM_PEAK_RELATIVE_POWER: f64 = 1e-8;
+/// Relative spectral noise floor for peak search and carrier admission to envelope analysis.
+/// Peaks are compared to the strongest bin and carrier bands to the original window power.
+pub const MINIMUM_RELATIVE_SPECTRAL_POWER: f64 = 1e-8;
 /// Nominal search range for tone peaks, in hertz.
 pub const TONE_PEAK_RANGE_HZ: [f64; 2] = [0.0, 2000.0];
 /// Logarithmic display range for the power spectrum, in hertz.

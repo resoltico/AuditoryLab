@@ -2,7 +2,7 @@
 use crate::plural::Cardinal;
 use auditorylab_app::recording::{AnalysisOptions, RecordingFile};
 use auditorylab_core::measurement::{
-    EnvelopeBand, MINIMUM_PEAK_RELATIVE_POWER, SPECTRUM_CHART_RANGE_HZ, SPECTRUM_PSD_FLOOR,
+    EnvelopeBand, MINIMUM_RELATIVE_SPECTRAL_POWER, SPECTRUM_CHART_RANGE_HZ, SPECTRUM_PSD_FLOOR,
 };
 
 const PULSING_ATTRIBUTION_LIMIT: &str =
@@ -188,10 +188,37 @@ pub struct Findings {
     pub tones: String,
     pub ears: String,
     pub pulsing: String,
-    pub low_tones: String,
+    pub low_tones: LowToneFindings,
     pub stereo: String,
     pub limits: String,
 }
+/// Low-frequency measurements plus any interpretation based on the listener's answers.
+#[derive(Debug, Clone, PartialEq)]
+pub struct LowToneFindings {
+    pub rows: Vec<EnergyRow>,
+    pub interpretation: String,
+}
+
+impl LowToneFindings {
+    /// Render readable rows and then any listener-specific context.
+    pub fn description(&self) -> String {
+        self.rows
+            .iter()
+            .map(|row| row.label.as_str())
+            .chain((!self.interpretation.is_empty()).then_some(self.interpretation.as_str()))
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
+}
+
+/// A measurement label and the fraction available for a visual bar.
+#[derive(Debug, Clone, PartialEq)]
+pub struct EnergyRow {
+    pub label: String,
+    /// Absent for digital silence. A present zero is a measured fraction.
+    pub fraction: Option<f64>,
+}
+
 /// Render findings from samples alone. Device-check answers add context, never change measurements.
 pub fn findings(
     a: &auditorylab_core::measurement::SampleAnalysis,
@@ -346,10 +373,11 @@ pub fn contextual_findings(
     rendered
         .ears
         .push_str(&crate::device_check::channel_result(assessment.channels));
-    rendered.low_tones.push('\n');
-    rendered
-        .low_tones
-        .push_str(&crate::device_check::low_tone_result(assessment.low_tones));
+    let interpretation = &mut rendered.low_tones.interpretation;
+    if !interpretation.is_empty() {
+        interpretation.push('\n');
+    }
+    interpretation.push_str(&crate::device_check::low_tone_result(assessment.low_tones));
     rendered
 }
 fn ear_overview(a: &auditorylab_core::measurement::SampleFacts) -> String {
@@ -506,21 +534,32 @@ fn pulsing_findings(a: &auditorylab_core::measurement::SampleAnalysis) -> String
 fn low_tone_findings(
     a: &auditorylab_core::measurement::SampleAnalysis,
     lowest: Option<f64>,
-) -> String {
-    let mut lines = energy_rows(a)
-        .map(|share| energy_row(share, a.channels))
-        .collect::<Vec<_>>();
-    if let Some(hz) = lowest {
-        for share in a.low_energy.iter().filter(|share| share.below_hz == hz) {
-            lines.push(format!(
-                "{} of this recording's energy in {} is below \
-                the lowest tone you reported hearing ({hz:.0} Hz).",
-                percentage(share.fraction),
-                channel_label(share.channel, a.channels)
-            ));
-        }
+) -> LowToneFindings {
+    let rows = energy_rows(a)
+        .map(|share| EnergyRow {
+            label: energy_row(share, a.channels),
+            fraction: share.fraction,
+        })
+        .collect();
+    let interpretation = lowest.map_or_else(String::new, |hz| {
+        a.low_energy
+            .iter()
+            .filter(|share| share.below_hz == hz)
+            .map(|share| {
+                format!(
+                    "{} of this recording's energy in {} is below \
+                    the lowest tone you reported hearing ({hz:.0} Hz).",
+                    percentage(share.fraction),
+                    channel_label(share.channel, a.channels)
+                )
+            })
+            .collect::<Vec<_>>()
+            .join("\n")
+    });
+    LowToneFindings {
+        rows,
+        interpretation,
     }
-    lines.join("\n")
 }
 fn analysis_limits(a: &auditorylab_core::measurement::SampleAnalysis) -> String {
     format!(
@@ -535,7 +574,7 @@ fn analysis_limits(a: &auditorylab_core::measurement::SampleAnalysis) -> String 
         Only the selected window is measured; later corruption may not be found. \
         This describes the sound, not measured brain activity.",
         minimum = a.minimum_resolved_envelope_hz,
-        peak_floor = 10.0 * MINIMUM_PEAK_RELATIVE_POWER.log10(),
+        peak_floor = 10.0 * MINIMUM_RELATIVE_SPECTRAL_POWER.log10(),
         contrast = 10.0 * a.minimum_envelope_relative_power.log10(),
     )
 }
@@ -573,7 +612,7 @@ pub fn analysis_description(recording: &auditorylab_app::recording::AnalyzedReco
         f.tones,
         f.ears,
         f.pulsing,
-        f.low_tones,
+        f.low_tones.description(),
         f.stereo,
         f.limits
     )
@@ -581,7 +620,7 @@ pub fn analysis_description(recording: &auditorylab_app::recording::AnalyzedReco
 
 /// Common energy rows, in channel order and then ascending display threshold.
 /// Device-specific hearing thresholds remain contextual findings, not extra bars.
-pub fn energy_rows(
+fn energy_rows(
     samples: &auditorylab_core::measurement::SampleAnalysis,
 ) -> impl Iterator<Item = &auditorylab_core::measurement::EnergyShare> {
     (0..samples.channels).flat_map(move |channel| {

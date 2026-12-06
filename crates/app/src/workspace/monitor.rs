@@ -2,6 +2,9 @@
 use crate::audio::session::{Meter, MonitorReader, SessionDescriptor};
 use crate::core::{Observation, SampleRate, waveform::Extent};
 use auditorylab_core::{Target, rhythm::Structure, timing::TimingModel};
+/// Symmetric full-scale ordinate used for fixed waveform plots and empty captures.
+pub const FULL_SCALE_LIMIT: f64 = 1.0;
+
 /// A view cannot silently hide invalid samples or invent source coverage.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CaptureError {
@@ -205,7 +208,7 @@ fn limit(bins: &[[Extent; 2]], scale: WaveformScale) -> f64 {
         .fold(0.0_f64, |p, e| p.max(e.min.abs()).max(e.max.abs()));
     match scale {
         WaveformScale::Fit if peak > 0.0 => peak,
-        WaveformScale::Fixed | WaveformScale::Fit => 1.0,
+        WaveformScale::Fixed | WaveformScale::Fit => FULL_SCALE_LIMIT,
     }
 }
 

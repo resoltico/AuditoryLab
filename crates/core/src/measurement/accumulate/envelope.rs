@@ -1,5 +1,7 @@
 //! Analytic amplitude envelopes on bounded, overlapping FFT windows.
-use super::{Complex, EnvelopeBand, RealFftPlanner, Welch, usize_f64};
+use super::{
+    Complex, EnvelopeBand, MINIMUM_RELATIVE_SPECTRAL_POWER, RealFftPlanner, Welch, usize_f64,
+};
 use realfft::ComplexToReal;
 use std::sync::Arc;
 
@@ -35,7 +37,7 @@ impl AnalyticEnvelope {
         audio.output[0] = Complex::new(0.0, 0.0);
         audio.output[1].re += dc * usize_f64(n) / 4.0;
         let total = spectral_power(&audio.output, EnvelopeBand::Whole, audio.resolution());
-        if total <= reference * 1e-8 || reference == 0.0 {
+        if total <= reference * MINIMUM_RELATIVE_SPECTRAL_POWER || reference == 0.0 {
             return;
         }
         let low_energy = spectral_power(&audio.output, EnvelopeBand::Below100, audio.resolution());
@@ -63,8 +65,7 @@ impl AnalyticEnvelope {
         let energy = [total, low_energy, (total - low_energy).max(0.0)];
         for ((index, envelope), band) in envelopes.iter_mut().enumerate().zip(EnvelopeBand::ALL) {
             // Do not interpret filter leakage or numerical noise as a separate band.
-            // This is the same −80 dB relative power floor used for tone detection.
-            if energy[index] <= reference * 1e-8 {
+            if energy[index] <= reference * MINIMUM_RELATIVE_SPECTRAL_POWER {
                 continue;
             }
             let (mut clock, mut count, mut sum) = (0_u64, 0_u32, 0.0);
