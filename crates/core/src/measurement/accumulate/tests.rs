@@ -79,6 +79,51 @@ fn amplitude_modulation_is_not_a_carrier_or_two_tone_beating() {
         plain.pulsing
     );
 }
+// Out-of-range steady-tone differences must not fold into the reportable rates.
+#[test]
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "test signals intentionally quantized to decoder f32 samples"
+)]
+fn steady_tone_pairs_do_not_alias_into_pulsing() {
+    let mut failures = Vec::new();
+    for rate in [8_000, 44_100, 48_000, 96_000] {
+        for (low, high) in [
+            (40.0, 1000.0),
+            (25.0, 1000.0),
+            (1000.0, 1960.0),
+            (40.0, 2000.0),
+            (1000.0, 3040.0),
+            (13.0, 3000.0),
+            (1000.0, 2100.0),
+            (1000.0, 1900.0),
+        ] {
+            let frames = rate * 3;
+            // Unequal amplitudes keep high harmonics of the 900 Hz envelope
+            // below the floor at the source rate, before it is decimated.
+            let high_gain = if high == 1900.0 { 0.5 } else { 1.0 };
+            let mut measurement = Measurement::new(rate, 1, u64::from(frames)).unwrap();
+            for frame in 0..frames {
+                let t = f64::from(frame) / f64::from(rate);
+                measurement
+                    .push(&[(sine(low, t) + high_gain * sine(high, t)) as f32])
+                    .unwrap();
+            }
+            let pulsing = &measurement.finish(&|| false).unwrap().pulsing;
+            if !pulsing.is_empty() {
+                failures.push(format!("{rate} Hz, {low} + {high} Hz: {pulsing:?}"));
+            }
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+#[test]
+fn forty_hertz_beat_remains_reportable() {
+    let beat = measure(|t| [sine(1000.0, t) + sine(1040.0, t); 2]);
+    assert!(has_rate(&beat, 40.0, false), "{:?}", beat.pulsing);
+}
+
 #[test]
 fn low_carrier_is_not_its_rectification_rhythm_and_levels_are_calibrated() {
     let plain = measure(|t| [sine(40.0, t); 2]);

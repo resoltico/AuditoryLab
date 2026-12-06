@@ -53,6 +53,22 @@ fn recording_wording_legend_and_window_hint_follow_analysis() {
     let h = Harness::new();
     let ui = h.ui();
     ui.invoke_tab_changed(3);
+    h.settle();
+    let reader = labelled(ui, "Recording content");
+    let mut guidance = Vec::new();
+    reader.visit_descendants(|item| {
+        if item.is_visible()
+            && let Some(label) = item.accessible_string_property(AccessibleStringProperty::Label)
+            && label.starts_with("No recording is open.")
+        {
+            guidance.push(label);
+        }
+        ControlFlow::<()>::Continue(())
+    });
+    assert_eq!(
+        guidance.as_slice(),
+        ["No recording is open. Choose Open recording to select an audio file."],
+    );
     open(&h, &path);
     let options = AnalysisOptions::default();
     let hint = format!(

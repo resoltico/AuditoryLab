@@ -115,6 +115,7 @@ impl SlintAdapter {
         ui.set_exporting(actions.exporting);
         ui.set_transport_enabled(actions.transport_enabled());
         ui.set_transport_action(read_only(&action_text.transport_label));
+        ui.set_transport_accessible_name(read_only(&action_text.transport_accessible_name));
         ui.set_play_target(read_only(&action_text.play_target));
         ui.set_file_activity(read_only(&action_text.file_activity));
         ui.set_status(read_only(&action_text.operation_details));

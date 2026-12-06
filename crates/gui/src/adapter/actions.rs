@@ -349,9 +349,17 @@ fn install_workbench_actions(adapter: &Rc<SlintAdapter>, ui: &MainWindow) {
 }
 
 fn install_text_edit_actions(adapter: &Rc<SlintAdapter>, ui: &MainWindow) {
-    on!(adapter, ui, on_edit_shortcut, |a, key| {
+    on!(adapter, ui, on_edit_shortcut, |a, shortcut| {
+        use crate::generated::EditShortcut;
         if let Some(ui) = a.main.upgrade() {
-            forward_shortcut(ui.window(), &key, false);
+            let key = match shortcut {
+                EditShortcut::Undo => "z",
+                EditShortcut::Cut => "x",
+                EditShortcut::Copy => "c",
+                EditShortcut::Paste => "v",
+                EditShortcut::SelectAll => "a",
+            };
+            forward_shortcut(ui.window(), key, false);
         }
     });
     on!(adapter, ui, on_edit_redo, |a| {

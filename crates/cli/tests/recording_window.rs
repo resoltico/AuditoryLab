@@ -44,12 +44,19 @@ fn analysis_uses_absolute_start_and_strict_shared_seconds_grammar() {
     );
     assert_eq!(value["recording"]["analysis"]["window"]["end_seconds"], 4.0);
     for arguments in [
+        ["--start", ""],
+        ["--seconds", ""],
         ["--start", "+1"],
         ["--start", " 1"],
         ["--start", "1.0"],
         ["--seconds", "3601"],
         ["--seconds", "1"],
     ] {
-        assert_eq!(run(&arguments).status.code(), Some(2));
+        let refusal = run(&arguments);
+        assert_eq!(refusal.status.code(), Some(2), "{arguments:?}");
+        assert!(refusal.stdout.is_empty(), "{arguments:?}");
+        let stderr = String::from_utf8(refusal.stderr).unwrap();
+        assert!(stderr.contains("unsigned whole seconds"), "{stderr}");
+        assert!(!stderr.contains("blank"), "{stderr}");
     }
 }

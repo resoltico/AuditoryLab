@@ -99,13 +99,12 @@ enum Command {
         /// Output as readable text or JSON for scripts.
         #[arg(long, value_enum, default_value = "text")]
         format: library_cli::ReadFormat,
-        #[arg(long, value_name = "N", value_parser = recording_cli::parse_duration,
+        #[arg(long, value_name = "SECONDS", value_parser = recording_cli::parse_duration,
             default_value_t = AnalysisOptions::DEFAULT_SECONDS,
-            help = auditorylab_presentation::recording::duration_help())]
+            help = recording_cli::duration_help())]
         seconds: u32,
-        /// Absolute starting second in the recording.
-        #[arg(long, default_value_t = AnalysisOptions::DEFAULT_START_SECONDS,
-            value_parser = recording_cli::parse_start)]
+        #[arg(long, value_name = "SECONDS", default_value_t = AnalysisOptions::DEFAULT_START_SECONDS,
+            value_parser = recording_cli::parse_start, help = recording_cli::start_help())]
         start: u32,
     },
     /// Save a sound as a stereo WAV file (32-bit float); an existing file is never replaced.
@@ -813,15 +812,26 @@ mod help_tests {
             .unwrap()
             .render_help()
             .to_string();
-        for (flag, expected) in [
-            ("--seconds", AnalysisOptions::DEFAULT_SECONDS),
-            ("--start", AnalysisOptions::DEFAULT_START_SECONDS),
+        for (flag, min, max, default) in [
+            (
+                "--seconds",
+                AnalysisOptions::MIN_SECONDS,
+                AnalysisOptions::MAX_SECONDS,
+                AnalysisOptions::DEFAULT_SECONDS,
+            ),
+            (
+                "--start",
+                AnalysisOptions::MIN_START_SECONDS,
+                AnalysisOptions::MAX_START_SECONDS,
+                AnalysisOptions::DEFAULT_START_SECONDS,
+            ),
         ] {
             let option = help.lines().find(|line| line.contains(flag)).unwrap();
-            assert_eq!(option.matches(&format!("[default: {expected}]")).count(), 1);
+            assert!(option.contains(&format!("{flag} <SECONDS>")), "{option}");
+            assert!(option.contains(&format!("{min}–{max}")), "{option}");
+            assert_eq!(option.matches(&format!("[default: {default}]")).count(), 1);
             assert_eq!(option.matches("default").count(), 1);
         }
-        assert!(help.contains(&format!("maximum {}", AnalysisOptions::MAX_SECONDS)));
         let command = Cli::try_parse_from(["auditorylab", "analyze", "input.wav"])
             .unwrap()
             .command;

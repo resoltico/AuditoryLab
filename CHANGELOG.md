@@ -2,12 +2,16 @@
 
 ## [Unreleased]
 
+- Re-analyze affected recordings. Versions since 0.12.0 could report false pulsing, including Gamma, when steady tone pairs were folded into the measured rate range.
+- `analyze --start` and `--seconds` now require a value when supplied. Omit an option to use its default.
+
 - The README quick install leaves no installer script after success. Windows reports the temporary script path on installer failure so you can retry. [Install guide](docs/INSTALL.md#install)
 - On Windows, the installer warns when a different executable wins on PATH and gives the full path to the installed copy. [Install guide](docs/INSTALL.md#troubleshooting)
 - URL handling uses a dependency fix for origin calculation. [Advisory](https://rustsec.org/advisories/RUSTSEC-2026-0592.html)
 - ZIP packaging picks up dependency fixes, and the updated cargo-deny continues to check transitive dependencies for advisories.
-- Desktop recording analysis shows each low-tone result once, with a bar for measured values and separate listener-specific interpretation.
-- Recording analysis labels the mono spectrum trace and explains undefined energy shares when the measured spectrum has no power.
+- Desktop recording analysis shows each low-tone result once, with outlined empty bars and separate listener-specific interpretation.
+- The desktop Recordings view gives one opening prompt when no recording is open.
+- Recording reports label the mono spectrum and distinguish undefined energy shares from zero. Level summaries omit stereo comparisons for mono and remove units from undefined values.
 - Stereo recording spectra use a solid left trace and a wider dashed right trace so both are identifiable where they overlap.
 - Output monitor time labels appear only while a waveform capture is available.
 - The desktop Edit menu offers Redo for changes in text fields.

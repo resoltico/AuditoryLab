@@ -67,6 +67,8 @@ export {
 } from "monitor.slint";
 import { MonitorPanel, MonitorData } from "monitor.slint";
 
+export enum EditShortcut { undo, cut, copy, paste, select-all }
+
 export component MainWindow inherits Window {
     in property <bool> initial-layout-ready: false;
     icon: @image-url("../../../artwork/auditorylab-icon/assets/runtime/window-icon.png");
@@ -239,6 +241,7 @@ export component MainWindow inherits Window {
     in property <bool> playback-busy;
     in property <bool> transport-enabled;
     in property <string> transport-action;
+    in property <string> transport-accessible-name: root.transport-action;
     in property <[string]> transport-labels;
     in property <bool> can-edit;
     in property <bool> can-add-component;
@@ -451,7 +454,7 @@ export component MainWindow inherits Window {
     callback export-wav();
     callback export-recipe();
     callback close-open-file(EntryAddress);
-    callback edit-shortcut(string);
+    callback edit-shortcut(EditShortcut);
     callback edit-redo();
     callback open-guide();
     callback based-on-source();
@@ -583,7 +586,7 @@ export component MainWindow inherits Window {
 
             MenuItem {
                 title: Terms.action-undo;
-                activated => { root.edit-shortcut("z"); }
+                activated => { root.edit-shortcut(EditShortcut.undo); }
             }
 
             MenuItem {
@@ -593,22 +596,22 @@ export component MainWindow inherits Window {
 
             MenuItem {
                 title: Terms.action-cut;
-                activated => { root.edit-shortcut("x"); }
+                activated => { root.edit-shortcut(EditShortcut.cut); }
             }
 
             MenuItem {
                 title: Terms.action-copy;
-                activated => { root.edit-shortcut("c"); }
+                activated => { root.edit-shortcut(EditShortcut.copy); }
             }
 
             MenuItem {
                 title: Terms.action-paste;
-                activated => { root.edit-shortcut("v"); }
+                activated => { root.edit-shortcut(EditShortcut.paste); }
             }
 
             MenuItem {
                 title: Terms.action-select-all;
-                activated => { root.edit-shortcut("a"); }
+                activated => { root.edit-shortcut(EditShortcut.select-all); }
             }
         }
 
@@ -1130,6 +1133,7 @@ export component MainWindow inherits Window {
             player-title: root.player-title;
             show-diagnostics() => { root.show-diagnostics(); }
             transport-action: root.transport-action;
+            transport-accessible-name: root.transport-accessible-name;
             transport-enabled: root.transport-enabled;
             replace-visible: root.playback-busy && root.tab-index == 0 &&
                 Actions.play-selected-sound.enabled;

@@ -9,7 +9,7 @@ use crate::rhythm::Band;
 use realfft::{RealFftPlanner, RealToComplex, num_complex::Complex};
 use std::sync::Arc;
 mod envelope;
-use envelope::AnalyticEnvelope;
+use envelope::{AnalyticEnvelope, ENVELOPE_RATE};
 /// Minimum envelope peak power relative to squared mean amplitude, excluding FFT edge leakage.
 pub const MIN_ENVELOPE_RELATIVE_POWER: f64 = 1e-6;
 
@@ -44,14 +44,16 @@ impl Measurement {
         if !(1..=2).contains(&channels) {
             return Err(MeasurementError::UnsupportedChannels { channels });
         }
-        if rate < 1000 || frames < u64::from(rate) * u64::from(MIN_MEASUREMENT_SECONDS) {
+        if u64::from(rate) < ENVELOPE_RATE as u64
+            || frames < u64::from(rate) * u64::from(MIN_MEASUREMENT_SECONDS)
+        {
             return Err(MeasurementError::TooShort);
         }
         if frames > (1_u64 << 32) {
             return Err(MeasurementError::BudgetExceeded);
         }
         let n = Self::prefix_frames(frames).ok_or(MeasurementError::TooShort)?;
-        let envelope_frames = (n * 3 / 4) as u64 * 1000 / u64::from(rate);
+        let envelope_frames = (n * 3 / 4) as u64 * ENVELOPE_RATE as u64 / u64::from(rate);
         let envelope_n = window_size(envelope_frames.max(2), 1 << 18);
         Ok(Self {
             rate,
@@ -65,7 +67,7 @@ impl Measurement {
                 .map(|_| {
                     EnvelopeBand::ALL
                         .into_iter()
-                        .map(|_| Welch::new(envelope_n, 1000.0, true))
+                        .map(|_| Welch::new(envelope_n, usize_f64(ENVELOPE_RATE), true))
                         .collect()
                 })
                 .collect(),
@@ -371,14 +373,14 @@ impl Welch {
             position: 0,
         }
     }
-    fn rate_integer(&self) -> u64 {
+    fn rate_integer(&self) -> usize {
         // Both constructors use exact integral file or envelope sample rates.
         #[expect(
             clippy::cast_possible_truncation,
             clippy::cast_sign_loss,
             reason = "positive integral sample rates represented exactly as f64"
         )]
-        let rate = self.rate as u64;
+        let rate = self.rate as usize;
         rate
     }
     fn close_segment(&mut self) {

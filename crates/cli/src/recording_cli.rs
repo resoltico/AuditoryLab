@@ -1,6 +1,7 @@
 //! Recording measurements for `auditorylab analyze`.
 use super::{CliError, library_cli::ReadFormat, library_cli::print_json, output, prose};
-use auditorylab_presentation::report::Report;
+use auditorylab_app::recording::{AnalysisOptions, RecordingError};
+use auditorylab_presentation::{Explain, report::Report};
 use std::path::Path;
 
 pub(super) fn analyze(
@@ -17,7 +18,7 @@ pub(super) fn analyze(
         let worker = scope.spawn(|| {
             auditorylab_app::services::analyze_recording(
                 path,
-                auditorylab_app::recording::AnalysisOptions {
+                AnalysisOptions {
                     start_seconds: start,
                     seconds: Some(seconds),
                 },
@@ -72,16 +73,41 @@ pub(super) fn analyze(
     Ok(())
 }
 
-/// Command grammar delegates to the same strict field interpretation as the desktop.
-pub(super) fn parse_duration(text: &str) -> Result<u32, String> {
-    use auditorylab_presentation::Explain;
-    auditorylab_app::recording::AnalysisOptions::from_text("", text)
-        .map(auditorylab_app::recording::AnalysisOptions::effective_seconds)
-        .map_err(|error| error.explain())
+pub(super) fn duration_help() -> String {
+    format!(
+        "Measure at most this many whole seconds ({min}–{max})",
+        min = AnalysisOptions::MIN_SECONDS,
+        max = AnalysisOptions::MAX_SECONDS,
+    )
 }
+
+pub(super) fn start_help() -> String {
+    format!(
+        "Absolute starting second in the recording ({min}–{max})",
+        min = AnalysisOptions::MIN_START_SECONDS,
+        max = AnalysisOptions::MAX_START_SECONDS,
+    )
+}
+
+// Clap applies defaults to omitted options. An explicitly supplied value is required.
+fn parse_seconds(
+    text: &str,
+    parse: impl FnOnce(&str) -> Result<u32, RecordingError>,
+) -> Result<u32, String> {
+    if text.is_empty() {
+        return Err(RecordingError::InvalidWindow.explain());
+    }
+    parse(text).map_err(|error| error.explain())
+}
+
+pub(super) fn parse_duration(text: &str) -> Result<u32, String> {
+    parse_seconds(text, |text| {
+        AnalysisOptions::from_text("", text).map(AnalysisOptions::effective_seconds)
+    })
+}
+
 pub(super) fn parse_start(text: &str) -> Result<u32, String> {
-    use auditorylab_presentation::Explain;
-    auditorylab_app::recording::AnalysisOptions::from_text(text, "")
-        .map(|options| options.start_seconds)
-        .map_err(|error| error.explain())
+    parse_seconds(text, |text| {
+        AnalysisOptions::from_text(text, "").map(|options| options.start_seconds)
+    })
 }

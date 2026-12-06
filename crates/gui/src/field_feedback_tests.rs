@@ -9,6 +9,7 @@ fn overflowing_pair_has_one_transport_blocker_and_keeps_field_help_and_busy_stop
     );
     let ui = h.ui();
     h.workbench();
+    assert!(action_button(ui, "Play live: Untitled sound").is_visible());
     h.adapter
         .command(|w| {
             let row = w.editor().document_key();
@@ -49,6 +50,7 @@ fn overflowing_pair_has_one_transport_blocker_and_keeps_field_help_and_busy_stop
     );
     h.settle();
     assert_eq!(ui.get_transport_action(), "Stop audio");
+    assert!(action_button(ui, "Stop audio").is_visible());
     assert!(
         ui.get_operation_summary().contains("not finite"),
         "busy primary shows facts, so invalid editing must remain visible"
