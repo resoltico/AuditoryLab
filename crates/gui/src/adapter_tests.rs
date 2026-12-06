@@ -4633,7 +4633,7 @@ fn edit_menu_commands_reach_the_focused_text_field() {
     };
     assert_eq!(value(), "abc");
     // Edit > Select All, then typing replaces the whole field.
-    ui.invoke_edit_shortcut("a".into());
+    ui.invoke_edit_shortcut(crate::generated::EditShortcut::SelectAll);
     h.settle();
     h.key("q");
     assert_eq!(
@@ -4643,7 +4643,7 @@ fn edit_menu_commands_reach_the_focused_text_field() {
     );
     h.key(Key::Backspace);
     assert_eq!(value(), "");
-    ui.invoke_edit_shortcut("z".into());
+    ui.invoke_edit_shortcut(crate::generated::EditShortcut::Undo);
     h.settle();
     assert_eq!(value(), "q", "Undo restores the deleted character");
     ui.invoke_edit_redo();
@@ -6474,11 +6474,26 @@ fn recording_analysis_callbacks_project_all_findings_at_compact_large_text_size(
 #[test]
 #[ignore = "explicit silent recording visual evidence"]
 fn recording_analysis_review_screenshots() {
+    use slint::private_unstable_api::re_exports::ColorScheme;
+
     let h = Harness::new();
     let ui = h.ui();
     ui.set_monitor_open(false);
     ui.invoke_tab_changed(3);
     h.settle();
+    let destination =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/tmp/recording-visuals");
+    std::fs::create_dir_all(&destination).unwrap();
+    let window = WindowInner::from_pub(ui.window());
+    let schemes = [("light", ColorScheme::Light), ("dark", ColorScheme::Dark)];
+    ui.window().set_size(slint::PhysicalSize::new(1280, 900));
+    for (appearance, scheme) in schemes {
+        window.context().set_color_scheme(scheme);
+        h.settle();
+        save_desktop_review_frame(ui, &destination, &format!("{appearance}-empty"));
+    }
+    window.context().set_color_scheme(ColorScheme::Light);
+
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../app/tests/fixtures/recording/tone.flac");
     ui.invoke_open_recording();
@@ -6490,9 +6505,6 @@ fn recording_analysis_review_screenshots() {
     ui.invoke_analyze_recording("".into(), "".into());
     h.wait_for_files();
     h.settle();
-    let destination =
-        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/tmp/recording-visuals");
-    std::fs::create_dir_all(&destination).unwrap();
     for (width, height, size, name) in [(1280, 900, 13.0, "wide"), (680, 600, 26.0, "compact")] {
         ui.set_ui_size(size);
         ui.window()
@@ -6535,8 +6547,18 @@ fn recording_analysis_review_screenshots() {
             ui.window()
                 .set_size(slint::PhysicalSize::new(width, height));
             h.settle();
-            reveal_scrolled_control(&h, first.label.as_str(), "Recording content");
-            save_desktop_review_frame(ui, &destination, &format!("{layout}-{name}-energy"));
+            for (appearance, scheme) in schemes {
+                window.context().set_color_scheme(scheme);
+                h.settle();
+                reveal_scrolled_control(&h, first.label.as_str(), "Recording content");
+                save_desktop_review_frame(
+                    ui,
+                    &destination,
+                    &format!("{appearance}-{layout}-{name}-energy"),
+                );
+            }
+            window.context().set_color_scheme(ColorScheme::Light);
+            h.settle();
             let spectrum = format!("{spectrum_title} · {legend}");
             reveal_scrolled_control(&h, &spectrum, "Recording content");
             save_desktop_review_frame(ui, &destination, &format!("{layout}-{name}-legend"));
@@ -6671,14 +6693,14 @@ fn assert_energy_rows_announced_once(h: &Harness) {
 // Identify the existing track rectangles, excluding other backgrounds that move
 // or resize as the findings and scroll position change. Zero-width fills do not count.
 fn energy_track_count(ui: &MainWindow) -> usize {
+    use slint::private_unstable_api::re_exports::{BasicBorderRectangle, Rectangle};
+
     let mut count = 0;
-    let window = WindowInner::from_pub(ui.window());
-    let _ = window.window_item_rc().unwrap().visit_descendants(|item| {
+    labelled(ui, "Recording content").visit_descendants(|item| {
         let geometry = item.geometry();
         if item.is_visible()
-            && item
-                .downcast::<slint::private_unstable_api::re_exports::Rectangle>()
-                .is_some()
+            && (item.downcast::<BasicBorderRectangle>().is_some()
+                || item.downcast::<Rectangle>().is_some())
             && (geometry.size.height - 8.0).abs() < 0.01
             && geometry.size.width > 100.0
         {

@@ -37,6 +37,7 @@ export component TransportBar inherits Rectangle {
     in property <string> player-title;
     callback show-diagnostics();
     in property <string> transport-action;
+    in property <string> transport-accessible-name: root.transport-action;
     in property <bool> transport-enabled;
     // While audio plays in Library, deliberately replace it with the selection.
     in property <bool> replace-visible;
@@ -80,8 +81,7 @@ export component TransportBar inherits Rectangle {
                 primary: true;
                 enabled: root.transport-enabled;
                 description: root.transport-enabled ? "" : root.play-reason;
-                accessible-name: root.transport-action + (root.playback-busy || root.play-target ==
-                    "" ? "" : " · " + root.play-target);
+                accessible-name: root.transport-accessible-name;
                 clicked => { root.play-stop(); }
             }
             if !root.learning && root.replace-visible: Button {

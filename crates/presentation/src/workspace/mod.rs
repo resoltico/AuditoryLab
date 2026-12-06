@@ -761,6 +761,8 @@ pub struct ActionText {
     pub removed_component: String,
     /// The transport button's label.
     pub transport_label: String,
+    /// Accessible name for the transport button, including the idle play target.
+    pub transport_accessible_name: String,
     /// What the next Play would play.
     pub play_target: String,
     /// File and general status.
@@ -857,6 +859,13 @@ pub fn action_view(
     let play_reason = view.play_reason.as_ref().map_or_default(reason);
     let (operation_summary, operation_outcome, operation_details) =
         transport_feedback(view, workspace, &play_reason);
+    let action = view.transport_action.label();
+    let target = &view.play_target;
+    let transport_accessible_name = if view.playback_busy() || target.is_empty() {
+        action.into()
+    } else {
+        format!("{action}: {target}")
+    };
     ActionText {
         library_play_label: (if view.playing {
             auditorylab_app::vocabulary::Operation::StopCurrentAndPlayRecipe
@@ -876,7 +885,8 @@ pub fn action_view(
         removed_component: view
             .removed_component
             .map_or_default(|c| removed_component(c.form, c.id)),
-        transport_label: view.transport_action.label().into(),
+        transport_label: action.into(),
+        transport_accessible_name,
         play_target: view.play_target.clone(),
         file_status: [
             crate::workspace::status::file_status_description(&(view.file_status)),

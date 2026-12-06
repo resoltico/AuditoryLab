@@ -60,6 +60,7 @@ export component RecordingsPane inherits Rectangle {
 
         VerticalBox {
             width: recordings-scroll.visible-width;
+            alignment: start;
             padding: 16px;
             spacing: 14px;
 
@@ -88,13 +89,6 @@ export component RecordingsPane inherits Rectangle {
                 }
             }
 
-            if !root.has-recording: Text {
-                text: Terms.caption-no-recording;
-                wrap: word-wrap;
-                min-width: 0px;
-                color: Palette.foreground.with-alpha(0.72);
-                accessible-role: text;
-            }
             if root.has-recording: Section {
                 title: root.recording.name;
                 ui-size: root.ui-size;
@@ -324,13 +318,14 @@ export component RecordingsPane inherits Rectangle {
 
                         if share.defined: Rectangle {
                             height: 8px;
-                            background: Palette.border;
+                            border-width: 1px;
+                            border-color: Palette.foreground.with-alpha(0.45);
 
                             Rectangle {
                                 x: 0px;
                                 height: parent.height;
                                 width: parent.width * share.fraction;
-                                background: #4e8fe8;
+                                background: Palette.accent-background;
                             }
                         }
                     }

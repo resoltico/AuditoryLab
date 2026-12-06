@@ -8,15 +8,14 @@ use auditorylab_core::measurement::{
 const PULSING_ATTRIBUTION_LIMIT: &str =
     "Beating/modulation labels describe spectral patterns, not creator intent.";
 
-/// Describe the accepted whole-second fields and implicit duration.
+/// Describe the accepted range for each whole-second value.
 pub(crate) fn invalid_window() -> String {
     format!(
-        "analysis needs unsigned whole seconds: start {start}–{end}, duration {min}–{max} (blank: {duration})",
-        start = AnalysisOptions::DEFAULT_START_SECONDS,
+        "Analysis needs unsigned whole seconds (start {start}–{end}, duration {min}–{max}).",
+        start = AnalysisOptions::MIN_START_SECONDS,
         end = AnalysisOptions::MAX_START_SECONDS,
         min = AnalysisOptions::MIN_SECONDS,
         max = AnalysisOptions::MAX_SECONDS,
-        duration = AnalysisOptions::DEFAULT_SECONDS,
     )
 }
 
@@ -26,14 +25,6 @@ pub fn window_hint() -> String {
         "Start and at-most length in whole seconds (blank: {start} and {duration})",
         start = AnalysisOptions::DEFAULT_START_SECONDS,
         duration = AnalysisOptions::DEFAULT_SECONDS,
-    )
-}
-
-/// Help for the duration field. The command grammar renders its default.
-pub fn duration_help() -> String {
-    format!(
-        "Measure at most this many seconds (maximum {max})",
-        max = AnalysisOptions::MAX_SECONDS,
     )
 }
 
@@ -326,22 +317,23 @@ fn numerical_findings(
             .collect::<Vec<_>>()
             .join("\n")
     };
-    let stereo = (0..a.channels)
+    let mut levels = (0..a.channels)
         .map(|channel| {
-            format!(
-                "{} · peak {} dBFS · RMS {} dBFS",
-                channel_label(channel, a.channels),
-                optional_number(a.stereo.peak_dbfs[channel]),
-                optional_number(a.stereo.rms_dbfs[channel]),
-            )
+            let channel_name = channel_label(channel, a.channels);
+            let peak =
+                optional_measurement(a.stereo.peak_dbfs[channel], |v| format!("{v:.2} dBFS"));
+            let rms = optional_measurement(a.stereo.rms_dbfs[channel], |v| format!("{v:.2} dBFS"));
+            format!("{channel_name} · peak {peak} · RMS {rms}")
         })
-        .collect::<Vec<_>>()
-        .join("\n")
-        + &format!(
-            "\nChannel correlation: {} · side/mid: {} dB",
-            optional_number(a.stereo.correlation),
-            optional_number(a.stereo.side_to_mid_db),
-        );
+        .collect::<Vec<_>>();
+    if a.channels == 2 {
+        let correlation = optional_measurement(a.stereo.correlation, |v| format!("{v:.2}"));
+        let side_mid = optional_measurement(a.stereo.side_to_mid_db, |v| format!("{v:.2} dB"));
+        levels.push(format!(
+            "Channel correlation: {correlation} · side/mid: {side_mid}"
+        ));
+    }
+    let stereo = levels.join("\n");
     Findings {
         facts,
         summary: summary.join("\n"),
@@ -602,8 +594,8 @@ fn band_label(band: Option<auditorylab_core::rhythm::Band>) -> &'static str {
 fn percentage(fraction: f64) -> String {
     format!("{:.1}%", fraction * 100.0)
 }
-fn optional_number(value: Option<f64>) -> String {
-    value.map_or_else(|| "undefined".into(), |v| format!("{v:.2}"))
+fn optional_measurement(value: Option<f64>, render: impl FnOnce(f64) -> String) -> String {
+    value.map_or_else(|| "undefined".into(), render)
 }
 /// Complete terminal report, using the same sections as the desktop.
 pub fn analysis_description(recording: &auditorylab_app::recording::AnalyzedRecording) -> String {

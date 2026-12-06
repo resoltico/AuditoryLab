@@ -19,8 +19,10 @@ impl Default for AnalysisOptions {
 }
 
 impl AnalysisOptions {
-    /// Earliest allowed absolute start, also used when the start is blank.
+    /// Absolute start used when none is supplied.
     pub const DEFAULT_START_SECONDS: u32 = 0;
+    /// Earliest allowed absolute start.
+    pub const MIN_START_SECONDS: u32 = 0;
     /// Latest allowed absolute start.
     pub const MAX_START_SECONDS: u32 = 86_400;
     /// Shortest requested analysis window.
@@ -56,7 +58,7 @@ impl AnalysisOptions {
     }
     /// Validate before opening or decoding any recording.
     pub fn validate(self) -> Result<Self, super::RecordingError> {
-        if !(Self::DEFAULT_START_SECONDS..=Self::MAX_START_SECONDS).contains(&self.start_seconds)
+        if !(Self::MIN_START_SECONDS..=Self::MAX_START_SECONDS).contains(&self.start_seconds)
             || !(Self::MIN_SECONDS..=Self::MAX_SECONDS).contains(&self.effective_seconds())
         {
             return Err(super::RecordingError::InvalidWindow);

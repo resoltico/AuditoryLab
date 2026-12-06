@@ -12,6 +12,23 @@ fn silence(channels: usize) -> SampleAnalysis {
 }
 
 #[test]
+fn stereo_and_level_describe_only_applicable_measurements() {
+    let mono = findings(&silence(1), None).stereo;
+    assert_eq!(mono, "Mono · peak undefined · RMS undefined");
+    assert!(!mono.contains("correlation") && !mono.contains("side/mid"));
+
+    let mut identical = Measurement::new(1000, 2, 2000).unwrap();
+    for sample in [0.5, -0.5].into_iter().cycle().take(2000) {
+        identical.push(&[sample; 2]).unwrap();
+    }
+    let text = findings(&identical.finish(&|| false).unwrap(), None).stereo;
+    assert_eq!(
+        text,
+        "Left · peak -6.02 dBFS · RMS -6.02 dBFS\nRight · peak -6.02 dBFS · RMS -6.02 dBFS\nChannel correlation: 1.00 · side/mid: undefined"
+    );
+}
+
+#[test]
 fn absolute_completed_facts_are_unique_and_limits_do_not_restate_coordinates() {
     for (start, source, analyzed, envelope, duration) in [
         (
@@ -169,16 +186,15 @@ fn candidate_overview_preserves_distinct_empty_states_and_never_lists_representa
 fn analysis_window_owner_drives_refusal_message() {
     let min = AnalysisOptions::MIN_SECONDS;
     let max = AnalysisOptions::MAX_SECONDS;
-    let start = AnalysisOptions::DEFAULT_START_SECONDS;
+    let start = AnalysisOptions::MIN_START_SECONDS;
     let end = AnalysisOptions::MAX_START_SECONDS;
-    let default = AnalysisOptions::DEFAULT_SECONDS;
     let message = AnalysisOptions::from_text("", &(min - 1).to_string())
         .unwrap_err()
         .explain();
     assert_eq!(
         message,
         format!(
-            "analysis needs unsigned whole seconds: start {start}–{end}, duration {min}–{max} (blank: {default})"
+            "Analysis needs unsigned whole seconds (start {start}–{end}, duration {min}–{max})."
         )
     );
     assert_eq!(RecordingError::InvalidWindow.explain(), message);
