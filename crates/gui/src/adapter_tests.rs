@@ -6538,6 +6538,83 @@ fn recording_analysis_review_screenshots() {
 }
 
 #[test]
+fn monitor_time_axis_tracks_available_captures() {
+    let h = Harness::with_catalog(Vec::new(), Capabilities::no_device_playback());
+    let ui = h.ui();
+    ui.window().set_size(slint::PhysicalSize::new(1280, 900));
+    h.workbench();
+    ui.invoke_add_component(ui.get_document(), 4);
+    h.adapter.tick();
+    h.settle();
+
+    let has_label = |text| {
+        find_control(ui, |item| {
+            item.is_visible()
+                && item
+                    .accessible_string_property(AccessibleStringProperty::Label)
+                    .as_deref()
+                    == Some(text)
+        })
+        .is_some()
+    };
+    let assert_time_axis_visible = || {
+        assert_eq!(ui.get_monitor_data().spanlabel, "40.00 ms");
+        assert!(has_label("-40.00 ms"));
+        assert!(has_label("Captured end"));
+    };
+    let assert_time_axis_hidden = || {
+        assert!(
+            h.adapter
+                .inspect(|workspace| workspace.output_view().capture.is_none())
+        );
+        let monitor = ui.get_monitor_data();
+        assert_eq!(monitor.left, "");
+        assert_eq!(monitor.right, "");
+        assert_eq!(monitor.limit, "1");
+        assert_eq!(
+            monitor.spanlabel, "",
+            "empty capture keeps no recorded time span"
+        );
+        for text in ["-40.00 ms", "-", "Captured end"] {
+            assert!(!has_label(text), "the empty plot still exposes {text}");
+        }
+    };
+    let commit_frequency = |frequency: &str| {
+        ui.invoke_commit_parameter(
+            parameter_field(&h.component_key(0), ParameterId::ToneFrequency),
+            frequency.into(),
+        );
+        h.adapter.tick();
+        h.settle();
+    };
+
+    assert!(
+        h.adapter
+            .inspect(|workspace| workspace.output_view().capture.is_some())
+    );
+    assert_time_axis_visible();
+    commit_frequency("0");
+    assert_time_axis_hidden();
+
+    commit_frequency("220");
+    assert_time_axis_visible();
+    ui.set_held(true);
+    ui.invoke_hold_changed();
+    commit_frequency("0");
+    assert!(h.adapter.inspect(|workspace| {
+        let output = workspace.output_view();
+        output.held && output.capture.is_some()
+    }));
+    assert_time_axis_visible();
+
+    ui.set_held(false);
+    ui.invoke_hold_changed();
+    h.adapter.tick();
+    h.settle();
+    assert_time_axis_hidden();
+}
+
+#[test]
 fn empty_monitor_axis_labels_use_the_projected_full_scale() {
     // The usual catalog automatically prepares a preview. An empty catalog
     // exercises the no-capture path used before any waveform is available.

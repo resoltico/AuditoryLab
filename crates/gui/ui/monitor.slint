@@ -203,7 +203,7 @@ export component MonitorPanel inherits VerticalBox {
                 label-column-width: root.lane-label-width;
             }
 
-            HorizontalBox {
+            if root.data.spanlabel != "": HorizontalBox {
                 padding: 0px;
                 vertical-stretch: 0;
 

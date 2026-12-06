@@ -497,6 +497,7 @@ impl SlintAdapter {
             } else {
                 ui.set_left_path(SharedString::new());
                 ui.set_right_path(SharedString::new());
+                ui.set_capture_duration(SharedString::new());
             }
             *self.capture.borrow_mut() = output.capture;
         }
