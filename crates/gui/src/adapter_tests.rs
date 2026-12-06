@@ -6474,13 +6474,13 @@ fn recording_analysis_callbacks_project_all_findings_at_compact_large_text_size(
 #[test]
 #[ignore = "explicit silent recording visual evidence"]
 fn recording_analysis_review_screenshots() {
+    use slint::private_unstable_api::re_exports::ColorScheme;
+
     let h = Harness::new();
     let ui = h.ui();
     ui.set_monitor_open(false);
     ui.invoke_tab_changed(3);
     h.settle();
-    use slint::private_unstable_api::re_exports::ColorScheme;
-
     let destination =
         std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/tmp/recording-visuals");
     std::fs::create_dir_all(&destination).unwrap();

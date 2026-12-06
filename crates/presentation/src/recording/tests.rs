@@ -18,8 +18,7 @@ fn stereo_and_level_describe_only_applicable_measurements() {
     assert!(!mono.contains("correlation") && !mono.contains("side/mid"));
 
     let mut identical = Measurement::new(1000, 2, 2000).unwrap();
-    for frame in 0..2000 {
-        let sample = if frame % 2 == 0 { 0.5 } else { -0.5 };
+    for sample in [0.5, -0.5].into_iter().cycle().take(2000) {
         identical.push(&[sample; 2]).unwrap();
     }
     let text = findings(&identical.finish(&|| false).unwrap(), None).stereo;
