@@ -6517,7 +6517,11 @@ fn recording_analysis_review_screenshots() {
         ]
     });
     recording_report_tests::pcm_file(&mono, 8_000, |_| [0]);
-    for (recording, name) in [(stereo, "stereo"), (mono, "mono-silence")] {
+    let spectrum_title = auditorylab_presentation::recording::spectrum_labels().title;
+    for (recording, name, legend) in [
+        (stereo, "stereo", "left blue, right orange"),
+        (mono, "mono-silence", "mono trace in blue"),
+    ] {
         recording_report_tests::open(&h, &recording);
         ui.invoke_analyze_recording("".into(), "".into());
         h.wait_for_files();
@@ -6533,6 +6537,9 @@ fn recording_analysis_review_screenshots() {
             h.settle();
             reveal_scrolled_control(&h, first.label.as_str(), "Recording content");
             save_desktop_review_frame(ui, &destination, &format!("{layout}-{name}-energy"));
+            let spectrum = format!("{spectrum_title} · {legend}");
+            reveal_scrolled_control(&h, &spectrum, "Recording content");
+            save_desktop_review_frame(ui, &destination, &format!("{layout}-{name}-legend"));
         }
     }
 }

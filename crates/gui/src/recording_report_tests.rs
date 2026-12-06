@@ -43,7 +43,7 @@ pub(super) fn open(h: &Harness, path: &std::path::Path) {
     h.settle();
 }
 #[test]
-fn analysis_window_owner_drives_desktop_hint_and_chart_uses_core_scale() {
+fn recording_wording_legend_and_window_hint_follow_analysis() {
     use auditorylab_app::core::measurement::{SPECTRUM_CHART_RANGE_HZ, SPECTRUM_PSD_FLOOR};
     use auditorylab_app::recording::AnalysisOptions;
 
@@ -80,7 +80,8 @@ fn analysis_window_owner_drives_desktop_hint_and_chart_uses_core_scale() {
     h.wait_for_files();
     h.settle();
     let [low, high] = SPECTRUM_CHART_RANGE_HZ;
-    let title = format!("Spectrum · {low}–{high} Hz (log scale) · left blue, right orange");
+    let title = format!("Spectrum · {low}–{high} Hz (log scale) · mono trace in blue");
+    assert!(ui.get_recording_findings().right_trace.is_empty());
     let spectrum = reveal_scrolled_control(&h, &title, "Recording content");
     assert_eq!(
         spectrum
@@ -97,6 +98,22 @@ fn analysis_window_owner_drives_desktop_hint_and_chart_uses_core_scale() {
     assert_eq!(
         terms.get_caption_spectrum_density(),
         format!("PSD · 0 dBFS/Hz at top · {SPECTRUM_PSD_FLOOR:.0} dBFS/Hz at bottom")
+    );
+
+    let stereo = dir.path().join("stereo.wav");
+    pcm_file(&stereo, 4_000, |_| [0, 0]);
+    open(&h, &stereo);
+    ui.invoke_analyze_recording("0".into(), "2".into());
+    h.wait_for_files();
+    h.settle();
+    assert!(!ui.get_recording_findings().right_trace.is_empty());
+    let title = format!("Spectrum · {low}–{high} Hz (log scale) · left blue, right orange");
+    let spectrum = reveal_scrolled_control(&h, &title, "Recording content");
+    assert_eq!(
+        spectrum
+            .accessible_string_property(AccessibleStringProperty::Label)
+            .as_deref(),
+        Some(title.as_str())
     );
 }
 

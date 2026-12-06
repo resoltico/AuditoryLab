@@ -7,6 +7,7 @@
 - URL handling uses a dependency fix for origin calculation. [Advisory](https://rustsec.org/advisories/RUSTSEC-2026-0592.html)
 - ZIP packaging picks up dependency fixes, and the updated cargo-deny continues to check transitive dependencies for advisories.
 - Desktop recording analysis shows each low-tone result once, with a bar for measured values and separate listener-specific interpretation.
+- Recording analysis labels the mono spectrum trace and explains undefined energy shares in silent channels.
 - Output monitor time labels appear only while a waveform capture is available.
 - The desktop Edit menu offers Redo for changes in text fields.
 - Desktop uses Slint 1.19.1. Tabbing into Sound notes leaves existing text unselected, and parts of aligned text no longer draw one pixel off.

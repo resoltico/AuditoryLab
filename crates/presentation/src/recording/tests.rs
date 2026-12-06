@@ -215,3 +215,49 @@ fn spectrum_limits_use_core_thresholds_and_print_channel_counts_in_english() {
         );
     }
 }
+
+#[test]
+fn recording_wording_distinguishes_undefined_energy_from_measured_zero() {
+    use auditorylab_core::measurement::{EnergyShare, test_support::with_energy_shares};
+
+    let samples = silence(1);
+    let undefined = findings(&samples, Some(60.0));
+    assert!(
+        undefined.summary.lines().any(|line| {
+            line == "The energy share below 50 Hz in Mono is undefined because the channel is digitally silent."
+        }),
+        "{}",
+        undefined.summary
+    );
+    assert_eq!(
+        undefined.low_tones.interpretation,
+        "The energy share in Mono below the lowest tone you reported hearing (60 Hz) is undefined because the channel is digitally silent."
+    );
+    assert_eq!(
+        undefined.low_tones.rows[0].label,
+        "Mono · below 50 Hz: undefined (digital silence)"
+    );
+
+    let measured = with_energy_shares(
+        samples,
+        [50.0, 60.0]
+            .into_iter()
+            .map(|below_hz| EnergyShare {
+                channel: 0,
+                below_hz,
+                fraction: Some(0.0),
+            })
+            .collect(),
+    );
+    let zero = findings(&measured, Some(60.0));
+    assert!(
+        zero.summary
+            .lines()
+            .any(|line| line == "0.0% of the energy in Mono is below 50 Hz.")
+    );
+    assert_eq!(
+        zero.low_tones.interpretation,
+        "0.0% of this recording's energy in Mono is below the lowest tone you reported hearing (60 Hz)."
+    );
+    assert_eq!(zero.low_tones.rows[0].label, "Mono · below 50 Hz: 0.0%");
+}

@@ -298,11 +298,16 @@ fn numerical_findings(
         .iter()
         .find(|share| share.channel == 0 && share.below_hz == 50.0)
     {
-        summary.push(format!(
-            "{} of the energy in {} is below 50 Hz.",
-            percentage(share.fraction),
-            channel_label(0, a.channels)
-        ));
+        let channel = channel_label(share.channel, a.channels);
+        summary.push(match share.fraction {
+            Some(fraction) => format!(
+                "{} of the energy in {channel} is below 50 Hz.",
+                percentage(fraction)
+            ),
+            None => format!(
+                "The energy share below 50 Hz in {channel} is undefined because the channel is digitally silent."
+            ),
+        });
     }
     let tones = if a.tones.is_empty() {
         "No detected tones.".into()
@@ -546,12 +551,18 @@ fn low_tone_findings(
             .iter()
             .filter(|share| share.below_hz == hz)
             .map(|share| {
-                format!(
-                    "{} of this recording's energy in {} is below \
-                    the lowest tone you reported hearing ({hz:.0} Hz).",
-                    percentage(share.fraction),
-                    channel_label(share.channel, a.channels)
-                )
+                let channel = channel_label(share.channel, a.channels);
+                match share.fraction {
+                    Some(fraction) => format!(
+                        "{} of this recording's energy in {channel} is below \
+                        the lowest tone you reported hearing ({hz:.0} Hz).",
+                        percentage(fraction)
+                    ),
+                    None => format!(
+                        "The energy share in {channel} below the lowest tone you reported hearing \
+                        ({hz:.0} Hz) is undefined because the channel is digitally silent."
+                    ),
+                }
             })
             .collect::<Vec<_>>()
             .join("\n")
@@ -588,11 +599,8 @@ fn channel_label(channel: usize, channels: usize) -> &'static str {
 fn band_label(band: Option<auditorylab_core::rhythm::Band>) -> &'static str {
     band.map_or("outside IFCN bands", auditorylab_core::rhythm::Band::label)
 }
-fn percentage(value: Option<f64>) -> String {
-    value.map_or_else(
-        || "undefined (silence)".into(),
-        |v| format!("{:.1}%", v * 100.0),
-    )
+fn percentage(fraction: f64) -> String {
+    format!("{:.1}%", fraction * 100.0)
 }
 fn optional_number(value: Option<f64>) -> String {
     value.map_or_else(|| "undefined".into(), |v| format!("{v:.2}"))
@@ -643,7 +651,7 @@ pub fn energy_row(share: &auditorylab_core::measurement::EnergyShare, channels: 
         share.below_hz
     );
     match share.fraction {
-        Some(fraction) => format!("{label}: {:.1}%", fraction * 100.0),
+        Some(fraction) => format!("{label}: {}", percentage(fraction)),
         None => format!("{label}: undefined (digital silence)"),
     }
 }
