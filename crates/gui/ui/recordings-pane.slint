@@ -245,7 +245,7 @@ export component RecordingsPane inherits Rectangle {
                             stroke-width: 2px;
                         }
 
-                        Path {
+                        if root.findings.right-trace != "": Path {
                             width: parent.width;
                             height: parent.height;
                             viewbox-width: 1000;
@@ -253,7 +253,9 @@ export component RecordingsPane inherits Rectangle {
                             fit: fill;
                             commands: root.findings.right-trace;
                             stroke: #e58a45;
-                            stroke-width: 2px;
+                            // The wider dashes remain identifiable over a coincident solid trace.
+                            stroke-width: 4px;
+                            stroke-dash-array: [8px, 6px];
                         }
                     }
 

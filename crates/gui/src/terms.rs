@@ -101,7 +101,7 @@ chrome! {
         AnalysisStart => ("caption-analysis-start", "Absolute analysis start in seconds"),
         AnalysisLength => ("caption-analysis-length", "Analysis window length in seconds"),
         SpectrumMonoLegend => ("caption-spectrum-mono-legend", " · mono trace in blue"),
-        SpectrumStereoLegend => ("caption-spectrum-stereo-legend", " · left blue, right orange"),
+        SpectrumStereoLegend => ("caption-spectrum-stereo-legend", " · left solid blue, right dashed orange"),
         ShowNoticeDetails => ("caption-show-notice-details", "Details"),
         AudioControls => ("caption-audio-controls", "Audio controls"),
         LibraryFilters => ("caption-library-filters", "Filters"),

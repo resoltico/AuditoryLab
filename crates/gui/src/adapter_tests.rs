@@ -6519,7 +6519,7 @@ fn recording_analysis_review_screenshots() {
     recording_report_tests::pcm_file(&mono, 8_000, |_| [0]);
     let spectrum_title = auditorylab_presentation::recording::spectrum_labels().title;
     for (recording, name, legend) in [
-        (stereo, "stereo", "left blue, right orange"),
+        (stereo, "stereo", "left solid blue, right dashed orange"),
         (mono, "mono-silence", "mono trace in blue"),
     ] {
         recording_report_tests::open(&h, &recording);
@@ -6542,6 +6542,9 @@ fn recording_analysis_review_screenshots() {
             save_desktop_review_frame(ui, &destination, &format!("{layout}-{name}-legend"));
         }
     }
+
+    let _ = recording_report_tests::coincident_spectrum(&h, &destination.join("coincident.wav"));
+    save_desktop_review_frame(ui, &destination, "wide-coincident");
 }
 
 #[test]
