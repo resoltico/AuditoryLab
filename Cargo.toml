@@ -114,6 +114,8 @@ overflow-checks = true
 # Selected by .cargo/mutants.toml: every mutant is built once and discarded.
 [profile.mutants]
 inherits = "test"
+# Each shard runs the full core suite, including the high-rate FFT fixtures.
+opt-level = 2
 debug = false
 
 
