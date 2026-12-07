@@ -96,3 +96,16 @@ pub fn assessment(assessment: Assessment) -> String {
         low_tone_result(assessment.low_tones)
     )
 }
+
+/// Test context and any current playback refusal.
+pub fn play_action_description(
+    test: auditorylab_app::device_check::DeviceTest,
+    reason: &str,
+) -> String {
+    let label = test.label();
+    if reason.is_empty() {
+        label.into()
+    } else {
+        format!("{label} · {reason}")
+    }
+}

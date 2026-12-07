@@ -250,9 +250,11 @@ impl SlintAdapter {
                         binding: row.key.as_str().into(),
                         title: read_only(&row.title),
                         collection: read_only(&row.collection),
-                        summary: read_only(&row.summary),
                         bands: read_only(&row.bands),
-                        studied_for: read_only(&row.studied_for),
+                        teaser: read_only(&auditorylab_presentation::library::entry_teaser(
+                            &row.summary,
+                            &row.studied_for,
+                        )),
                         duration: read_only(&row.duration),
                         dates: read_only(&row.dates),
                     }

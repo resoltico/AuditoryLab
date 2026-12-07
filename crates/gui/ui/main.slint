@@ -173,6 +173,8 @@ export component MainWindow inherits Window {
         left:root.left-path,
         right:root.right-path,
         limit:root.scale-label,
+        left-axis-label:root.left-axis-label,
+        right-axis-label:root.right-axis-label,
         spanlabel:root.capture-duration,
         spanchoice:root.window-index,
         scalechoice:root.scale-index,
@@ -186,6 +188,8 @@ export component MainWindow inherits Window {
     callback follow-motion();
     in property <string> waveform-caption;
     in property <string> scale-label;
+    in property <string> left-axis-label;
+    in property <string> right-axis-label;
     in property <string> model-caption;
     in property <string> monitor-warning;
     in property <bool> monitor-warning-live;
@@ -248,6 +252,7 @@ export component MainWindow inherits Window {
     in property <bool> can-add-pair;
     in property <string> pair-add-reason;
     in property <string> add-reason;
+    in property <string> undo-remove-description;
     in property <string> removed-component;
     in property <bool> can-restore-component;
     in property <bool> can-export;
@@ -268,7 +273,7 @@ export component MainWindow inherits Window {
     in property <string> based-on-title;
     in property <string> retained-warning;
     in property <string> player-title;
-    in property <string> play-target;
+    in property <string> player-caption: root.player-title;
     in property <string> generated;
     in property <string> generated-details;
     in property <string> monitor-state;
@@ -297,6 +302,8 @@ export component MainWindow inherits Window {
     in property <[LearningTrace]> learning-traces;
     callback select-learning-construction(int);
     in property <string> learning-heading;
+    in property <string> learning-reader-label;
+    in property <string> learning-notice-action;
     in property <string> learning-body;
     in property <string> learning-details;
     in property <string> learning-example-action;
@@ -933,6 +940,7 @@ export component MainWindow inherits Window {
                 rate-index <=> root.rate-index;
                 remove-component(arg0) => { root.remove-component(arg0); }
                 removed-component: root.removed-component;
+                undo-remove-description: root.undo-remove-description;
                 restore-component(arg0) => { root.restore-component(arg0); }
                 restore-metadata(arg0) => { root.restore-metadata(arg0); }
                 restore-parameter(arg0) => { root.restore-parameter(arg0); }
@@ -962,7 +970,6 @@ export component MainWindow inherits Window {
                 tests: root.device-tests;
                 channel-result: root.device-channel-result;
                 low-tone-result: root.device-low-tone-result;
-                play-reason: root.play-reason;
                 tab-index: root.tab-index;
                 ui-size: root.ui-size;
                 play-test(key) => { root.play-device-test(key); }
@@ -1007,6 +1014,8 @@ export component MainWindow inherits Window {
                 traces: root.learning-traces;
                 select-construction(index) => { root.select-learning-construction(index); }
                 heading: root.learning-heading;
+                reader-label: root.learning-reader-label;
+                notice-action: root.learning-notice-action;
                 body: root.learning-body;
                 details: root.learning-details;
                 example-action: root.learning-example-action;
@@ -1127,10 +1136,9 @@ export component MainWindow inherits Window {
             operation-summary: root.operation-summary;
             play-stop() => { root.play-stop(); }
             stop-audio() => { root.stop-audio(); }
-            play-target: root.play-target;
+            player-caption: root.player-caption;
             play-reason: root.play-reason;
             playback-busy: root.playback-busy;
-            player-title: root.player-title;
             show-diagnostics() => { root.show-diagnostics(); }
             transport-action: root.transport-action;
             transport-accessible-name: root.transport-accessible-name;

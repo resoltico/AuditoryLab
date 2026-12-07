@@ -243,3 +243,13 @@ pub fn output_underrun_warning(underruns: u64) -> String {
         format!("Backend-reported output underruns: {underruns} · see details.")
     }
 }
+
+/// Spoken label for either lane of the common waveform scale.
+pub fn waveform_lane_label(channel: &str, limit: &str) -> String {
+    format!("{channel} samples, common symmetric scale ±{limit}")
+}
+
+/// Complete name for a calculated waveform image.
+pub fn calculated_pattern_label(lane: &str) -> String {
+    format!("{lane} calculated pattern")
+}

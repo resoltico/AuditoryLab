@@ -11,6 +11,7 @@ import {
 } from "std-widgets.slint";
 export component Lane inherits Rectangle {
     in property <string> label;
+    in property <string> spoken-label;
     in property <string> trace;
     in property <string> limit;
     in property <length> ui-size:13px;
@@ -28,7 +29,7 @@ export component Lane inherits Rectangle {
     // Keep at least a 2:1 plotting area beside the full labels.
     min-width: root.axis-width + root.axis-row-height * 4 + 8px;
     accessible-role: image;
-    accessible-label: root.label + Terms.caption-samples-common-symmetric-scale + root.limit;
+    accessible-label: root.spoken-label;
 
     title := Text {
         x: 6px;
@@ -101,6 +102,8 @@ export struct MonitorData {
     left: string,
     right: string,
     limit: string,
+    left-axis-label: string,
+    right-axis-label: string,
     spanlabel: string,
     spanchoice: int,
     scalechoice: int,
@@ -189,6 +192,7 @@ export component MonitorPanel inherits VerticalBox {
 
             left-lane := Lane {
                 label: ViewCaptions.left;
+                spoken-label: root.data.left-axis-label;
                 trace: root.data.left;
                 limit: root.data.limit;
                 ui-size: root.ui-size;
@@ -197,6 +201,7 @@ export component MonitorPanel inherits VerticalBox {
 
             right-lane := Lane {
                 label: ViewCaptions.right;
+                spoken-label: root.data.right-axis-label;
                 trace: root.data.right;
                 limit: root.data.limit;
                 ui-size: root.ui-size;

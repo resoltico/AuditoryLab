@@ -56,6 +56,16 @@ pub fn spectrum_labels() -> SpectrumLabels {
     }
 }
 
+/// Complete spectrum title for the report's one- or two-channel plot.
+pub fn spectrum_heading(stereo: bool) -> String {
+    let title = spectrum_labels().title;
+    if stereo {
+        format!("{title} · left solid blue, right dashed orange")
+    } else {
+        format!("{title} · mono trace in blue")
+    }
+}
+
 /// What recording analysis reports about the audio itself.
 pub const MEASUREMENTS: &str =
     "Choose Analyze recording to measure this file. No samples have been measured yet.";

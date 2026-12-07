@@ -1522,16 +1522,7 @@ impl Workspace {
                     }
                 }
             },
-            play_target: if self.learning_visible {
-                String::new()
-            } else {
-                match self.view {
-                    View::Workbench => self.editor.session().draft().title().to_owned(),
-                    View::Library | View::DeviceCheck | View::Recordings => {
-                        self.shown().map_or_default(RecipeSnapshot::title)
-                    }
-                }
-            },
+            play_target: self.play_target(),
             progress,
             file_status: self.files.status().clone(),
             edit_status: self.editor.status().clone(),
@@ -1660,6 +1651,19 @@ impl Workspace {
         self.audio.output().view()
     }
 
+    fn play_target(&self) -> String {
+        if self.learning_visible {
+            String::new()
+        } else {
+            match self.view {
+                View::Workbench => self.editor.session().draft().title().to_owned(),
+                View::Library | View::DeviceCheck | View::Recordings => {
+                    self.shown().map_or_default(RecipeSnapshot::title)
+                }
+            }
+        }
+    }
+
     /// The transport and monitor text for the bound session or preview.
     #[must_use]
     pub fn transport_view(&self) -> TransportView {
@@ -1685,6 +1689,11 @@ impl Workspace {
             monitor,
             export_rate: self.editor.export_rate(),
             task_title: self.audio.task().map(|task| task.title.clone()),
+            next_play_target: if self.audio.busy() {
+                String::new()
+            } else {
+                self.play_target()
+            },
             failed_title: state.failed_title().map(str::to_owned),
             motion: state.motion(),
             hold_override: state.hold_overridden(),

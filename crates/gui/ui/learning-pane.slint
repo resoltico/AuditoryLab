@@ -193,6 +193,8 @@ export component LearningPane inherits Rectangle {
     in property <string> example-summary;
     in property <[LearningTrace]> traces;
     in property <string> heading;
+    in property <string> reader-label;
+    in property <string> notice-action;
     in property <string> body;
     in property <string> details;
     in property <string> example-action;
@@ -240,8 +242,7 @@ export component LearningPane inherits Rectangle {
                 width: root.compact ? (navigation.width - 16px) / 3 : navigation.width;
                 height: root.ui-size * 2.5;
                 text: Terms.caption-preference-notice;
-                accessible-label: Terms.caption-onboarding-notice-title + Terms.caption-dot-separator +
-                    Terms.caption-show-notice-details;
+                accessible-label: root.notice-action;
                 accessible-live-region: polite;
                 triggered => { root.open-preference-notice(); }
             }
@@ -315,7 +316,7 @@ export component LearningPane inherits Rectangle {
 
             reader := ScrollView {
                 accessible-role: tab-panel;
-                accessible-label: Terms.caption-lesson-content-prefix + root.heading;
+                accessible-label: root.reader-label;
                 x: root.compact ? 0px : navigation.width + 24px;
                 y: root.compact ? navigation.height + 12px : 0px;
                 width: parent.width - self.x;
@@ -568,7 +569,7 @@ export component LearningPane inherits Rectangle {
                             padding: 0px;
                             spacing: 10px;
                             for item in root.band-items: Text {
-                                text: item.name + Terms.caption-dot-separator + item.rate + Terms.caption-dash-separator + item.context;
+                                text: item.compact-label;
                                 color: Palette.foreground;
                                 wrap: word-wrap;
                                 min-width: 0px;

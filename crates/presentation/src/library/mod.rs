@@ -758,3 +758,12 @@ pub(crate) fn initialization_required(path: &str) -> String {
         crate::display_scalar(path)
     )
 }
+
+/// Combined summary displayed in a compact library entry.
+pub fn entry_teaser(summary: &str, studied_for: &str) -> String {
+    match (summary.is_empty(), studied_for.is_empty()) {
+        (true, _) => studied_for.into(),
+        (_, true) => summary.into(),
+        (false, false) => format!("{summary} · {studied_for}"),
+    }
+}

@@ -689,6 +689,83 @@ fn an_explicit_tab_choice_applies_before_the_next_projection() {
 }
 
 #[test]
+fn workbench_projects_complete_parameter_remove_and_transport_messages() {
+    let h = Harness::new();
+    let ui = h.ui();
+    h.workbench();
+    ui.invoke_add_component(ui.get_document(), 0);
+    h.settle();
+    let field = "Steady tone · Component 1: Tone frequency (Hz)";
+    assert!(
+        find_control(ui, |item| item.is_visible()
+            && item
+                .accessible_string_property(AccessibleStringProperty::Label)
+                .as_deref()
+                == Some(field))
+        .is_some()
+    );
+    for caption in [
+        "Steady tone · Component 1: route",
+        "Steady tone · Component 1: carrier",
+        "Steady tone · Component 1: modulation",
+    ] {
+        assert!(action_button(ui, caption).is_visible());
+    }
+    assert!(labelled(ui, "Remove Steady tone · Component 1").is_visible());
+    let owner = h.component_key(0);
+    ui.invoke_stage_parameter(
+        parameter_field(&owner, ParameterId::ToneFrequency),
+        "incorrect".into(),
+    );
+    h.settle();
+    let diagnostic =
+        "Steady tone · Component 1: Tone frequency (Hz) · Tone frequency: enter a finite number";
+    assert!(labelled(ui, diagnostic).is_visible());
+
+    ui.invoke_restore_parameter(parameter_field(&owner, ParameterId::ToneFrequency));
+    ui.invoke_commit_metadata(
+        metadata_field_handle(&ui.get_document(), MetadataField::Title),
+        "Projection target".into(),
+    );
+    h.settle();
+    assert_eq!(
+        ui.get_player_caption(),
+        "Not playing · Next Play: Projection target"
+    );
+    assert_eq!(ui.get_player_title(), "Not playing");
+}
+
+#[test]
+fn device_refusal_and_learning_have_complete_spoken_labels() {
+    let h = Harness::new();
+    let ui = h.ui();
+    ui.invoke_tab_changed(2);
+    h.settle();
+    let description = "Left channel · Device playback is disabled for this workspace.";
+    assert!(
+        find_control(ui, |item| {
+            item.is_visible()
+                && item
+                    .accessible_string_property(AccessibleStringProperty::Label)
+                    .as_deref()
+                    == Some("Play test tone")
+                && item
+                    .accessible_string_property(AccessibleStringProperty::Description)
+                    .as_deref()
+                    == Some(description)
+        })
+        .is_some()
+    );
+
+    ui.invoke_open_learning(0);
+    h.settle();
+    ui.set_onboarding_notice("Preference recovery details".into());
+    h.settle();
+    assert!(action_button(ui, "Lesson content · Start here").is_visible());
+    assert!(action_button(ui, "Start here preference notice · Details").is_visible());
+}
+
+#[test]
 fn a_dragged_slider_keeps_following_typed_values() {
     use slint::platform::PointerEventButton;
 
@@ -3058,6 +3135,7 @@ fn save_desktop_review_frame(ui: &MainWindow, destination: &std::path::Path, nam
     let layout_audio_active = ui.get_playback_busy();
     if layout_audio_active {
         ui.set_player_title("Audio task active (layout fixture)".into());
+        ui.set_player_caption("Audio task active (layout fixture)".into());
         assert_eq!(ui.get_player_title(), "Audio task active (layout fixture)");
     }
     let pixels = ui.window().take_snapshot().unwrap();

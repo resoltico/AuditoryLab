@@ -219,6 +219,7 @@ pub struct MetadataFieldText {
 pub struct ComponentText {
     pub heading: &'static str,
     pub name: String,
+    pub remove_label: String,
     pub context: String,
     pub error: String,
 }
@@ -286,6 +287,49 @@ pub fn metadata_text(
             }),
     }
 }
+/// Name used when identifying a component and its parameters.
+pub fn component_name(component: &auditorylab_app::workspace::ComponentView) -> String {
+    format!("{} · Component {}", component.shown.heading(), component.id)
+}
+
+/// Names for the text field, slider and diagnostic announcement.
+pub fn parameter_accessible_labels(component: &str, parameter: &ParameterFieldText) -> [String; 3] {
+    let label = &parameter.label;
+    let diagnostic = &parameter.diagnostic;
+    [
+        format!("{component}: {label}"),
+        format!("{component}: {label} slider"),
+        format!("{component}: {label} · {diagnostic}"),
+    ]
+}
+
+/// Complete labels for the component's selectable controls.
+pub fn component_control_labels(name: &str) -> [String; 7] {
+    [
+        format!("{name}: route"),
+        format!("{name}: carrier"),
+        format!("{name}: modulation"),
+        format!("{name}: {SOURCE_PULSE_WIDTH}"),
+        format!("{name}: {SOURCE_PULSE_SHAPE}"),
+        format!("{name}: {MODULATION_PULSE_WIDTH}"),
+        format!("{name}: {MODULATION_PULSE_SHAPE}"),
+    ]
+}
+
+pub const SOURCE_PULSE_WIDTH: &str = "Source pulse width";
+pub const SOURCE_PULSE_SHAPE: &str = "Source pulse shape";
+pub const MODULATION_PULSE_WIDTH: &str = "Modulation pulse width";
+pub const MODULATION_PULSE_SHAPE: &str = "Modulation pulse shape";
+
+/// Describe what Undo remove will do, including a refusal when present.
+pub fn undo_remove_description(removed: &str, refusal: &str) -> String {
+    if refusal.is_empty() {
+        removed.to_owned()
+    } else {
+        format!("{removed} {refusal}")
+    }
+}
+
 /// Render one component directly; child fields retain their app-owned structure.
 #[must_use]
 pub fn component_text(
@@ -304,9 +348,12 @@ pub fn component_text(
         .collect::<Vec<_>>();
     errors.retain(|error| !parameters.contains(error));
     errors.dedup();
+    let name = component_name(component);
+    let action = auditorylab_app::vocabulary::Operation::RemoveComponent.label();
     ComponentText {
         heading: component.shown.heading(),
-        name: format!("{} · Component {}", component.shown.heading(), component.id),
+        remove_label: format!("{action} {name}"),
+        name,
         context: component.shown.pair().map_or_else(
             || {
                 component
@@ -440,6 +487,8 @@ pub(crate) fn retained_warning(
 pub struct TransportText {
     /// Phase, source and kind of the session, or the preview.
     pub player_title: String,
+    /// Visible transport caption, including the selected idle target.
+    pub player_caption: String,
     /// Estimated output elapsed time.
     pub elapsed: String,
     /// Generated structure.
@@ -481,6 +530,7 @@ pub fn transport_view(data: &auditorylab_app::workspace::TransportView) -> Trans
     let export_rate = data.export_rate;
     let mut view = TransportText {
         player_title: String::new(),
+        player_caption: String::new(),
         elapsed: String::new(),
         generated: String::new(),
         generated_details: String::new(),
@@ -509,6 +559,13 @@ pub fn transport_view(data: &auditorylab_app::workspace::TransportView) -> Trans
         ),
     };
     render_transport_session(&mut view, data);
+    let status = &view.player_title;
+    let target = &data.next_play_target;
+    view.player_caption = if target.is_empty() {
+        status.clone()
+    } else {
+        format!("{status} · Next Play: {target}")
+    };
     view.model_caption = data.model.as_ref().map_or_else(
         || "No valid timing model available".to_owned(),
         |model| {
@@ -764,7 +821,6 @@ pub struct ActionText {
     /// Accessible name for the transport button, including the idle play target.
     pub transport_accessible_name: String,
     /// What the next Play would play.
-    pub play_target: String,
     /// File and general status.
     pub file_status: String,
     pub audio_status: String,
@@ -887,7 +943,6 @@ pub fn action_view(
             .map_or_default(|c| removed_component(c.form, c.id)),
         transport_label: action.into(),
         transport_accessible_name,
-        play_target: view.play_target.clone(),
         file_status: [
             crate::workspace::status::file_status_description(&(view.file_status)),
             crate::workspace::status::edit_status_description(&(view.edit_status)),

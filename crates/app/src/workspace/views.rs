@@ -268,6 +268,8 @@ pub struct TransportView {
     pub export_rate: SampleRate,
     /// Source title while the audio task occupies its slot.
     pub task_title: Option<String>,
+    /// Idle target shown alongside the transport status.
+    pub next_play_target: String,
     /// Title retained after failed playback preparation.
     pub failed_title: Option<String>,
     /// Effective system motion preference.

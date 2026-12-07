@@ -28,6 +28,7 @@ import {
 
 export component WorkbenchPane inherits Rectangle {
     in property <string> add-reason;
+    in property <string> undo-remove-description;
     in property <string> based-on;
     callback based-on-source();
     in property <string> based-on-title;
@@ -198,7 +199,7 @@ export component WorkbenchPane inherits Rectangle {
                     text: Actions.undo-remove.label;
                     horizontal-stretch: 0;
                     enabled: Actions.undo-remove.enabled;
-                    accessible-description: root.removed-component + Terms.caption-space + root.add-reason;
+                    accessible-description: root.undo-remove-description;
                     triggered => { root.restore-component(root.document); }
                 }
 
@@ -294,7 +295,7 @@ export component WorkbenchPane inherits Rectangle {
                             text: Actions.remove-component.label;
                             enabled: Actions.remove-component.enabled;
                             horizontal-stretch: 0;
-                            accessible-label: (Actions.remove-component.label + Terms.caption-space) + row.name;
+                            accessible-label: row.remove-label;
                             triggered => { root.remove-component(row.key); }
                         }
                     }
@@ -306,6 +307,7 @@ export component WorkbenchPane inherits Rectangle {
                         if lane.component == row.id: Text {
                             min-width: 0px;
                             text: lane.label;
+                            accessible-role: none;
                             font-size: root.ui-size * 0.92;
                             color: Palette.foreground.with-alpha(0.72);
                             wrap: word-wrap;
@@ -315,7 +317,7 @@ export component WorkbenchPane inherits Rectangle {
                             border-radius: 4px;
                             background: Palette.background;
                             accessible-role: image;
-                            accessible-label: lane.label + Terms.caption-calculated-pattern;
+                            accessible-label: lane.spoken-label;
 
                             Path {
                                 x: 4px;
@@ -334,7 +336,6 @@ export component WorkbenchPane inherits Rectangle {
                     for parameter in row.parameters: ParameterControl {
                         parameter: parameter;
                         owner: row.key;
-                        context: row.name;
                         compact: root.compact;
                         ui-size: root.ui-size;
                         edit-enabled: root.can-edit;
@@ -368,7 +369,7 @@ export component WorkbenchPane inherits Rectangle {
                                 enabled: root.can-edit;
                                 model: root.routing-choices;
                                 current-index: row.route;
-                                accessible-label: row.name + Terms.caption-channel-routing-suffix;
+                                accessible-label: row.route-label;
                                 selected(value) => {
                                     root.set-routing(row.key, self.current-index);
                                 }
@@ -387,7 +388,7 @@ export component WorkbenchPane inherits Rectangle {
                                 enabled: root.can-edit;
                                 model: root.carrier-choices;
                                 current-index: row.carrier;
-                                accessible-label: row.name + Terms.caption-carrier-suffix;
+                                accessible-label: row.carrier-label;
                                 selected(value) => {
                                     root.set-carrier(row.key, self.current-index);
                                 }
@@ -403,7 +404,7 @@ export component WorkbenchPane inherits Rectangle {
                                 enabled: root.can-edit;
                                 model: root.modulation-choices;
                                 current-index: row.modulation;
-                                accessible-label: row.name + Terms.caption-modulation-suffix;
+                                accessible-label: row.modulation-label;
                                 selected(value) => {
                                     root.set-modulation(row.key, self.current-index);
                                 }
@@ -412,15 +413,14 @@ export component WorkbenchPane inherits Rectangle {
 
                         Row {
                             if row.source-width >= 0: Text {
-                                text: Terms.caption-source-pulse-width;
+                                text: row.source-width-caption;
                                 vertical-alignment: center;
                             }
                             if row.source-width >= 0: ComboBox {
                                 enabled: root.can-edit;
                                 model: root.pulse-width-choices;
                                 current-index: row.source-width;
-                                accessible-label: row.name + Terms.caption-colon-separator +
-                                    Terms.caption-source-pulse-width;
+                                accessible-label: row.source-width-label;
                                 selected(value) => {
                                     root.set-pulse-option(row.key, 0, self.current-index);
                                 }
@@ -429,15 +429,14 @@ export component WorkbenchPane inherits Rectangle {
 
                         Row {
                             if row.source-shape >= 0: Text {
-                                text: Terms.caption-source-pulse-shape;
+                                text: row.source-shape-caption;
                                 vertical-alignment: center;
                             }
                             if row.source-shape >= 0: ComboBox {
                                 enabled: root.can-edit;
                                 model: root.pulse-shape-choices;
                                 current-index: row.source-shape;
-                                accessible-label: row.name + Terms.caption-colon-separator +
-                                    Terms.caption-source-pulse-shape;
+                                accessible-label: row.source-shape-label;
                                 selected(value) => {
                                     root.set-pulse-option(row.key, 1, self.current-index);
                                 }
@@ -446,14 +445,14 @@ export component WorkbenchPane inherits Rectangle {
 
                         Row {
                             if row.modulation-width >= 0: Text {
-                                text: Terms.caption-mod-width;
+                                text: row.modulation-width-caption;
                                 vertical-alignment: center;
                             }
                             if row.modulation-width >= 0: ComboBox {
                                 enabled: root.can-edit;
                                 model: root.pulse-width-choices;
                                 current-index: row.modulation-width;
-                                accessible-label: row.name + Terms.caption-colon-separator + Terms.caption-mod-width;
+                                accessible-label: row.modulation-width-label;
                                 selected(value) => {
                                     root.set-pulse-option(row.key, 2, self.current-index);
                                 }
@@ -462,14 +461,14 @@ export component WorkbenchPane inherits Rectangle {
 
                         Row {
                             if row.modulation-shape >= 0: Text {
-                                text: Terms.caption-mod-shape;
+                                text: row.modulation-shape-caption;
                                 vertical-alignment: center;
                             }
                             if row.modulation-shape >= 0: ComboBox {
                                 enabled: root.can-edit;
                                 model: root.pulse-shape-choices;
                                 current-index: row.modulation-shape;
-                                accessible-label: row.name + Terms.caption-colon-separator + Terms.caption-mod-shape;
+                                accessible-label: row.modulation-shape-label;
                                 selected(value) => {
                                     root.set-pulse-option(row.key, 3, self.current-index);
                                 }
