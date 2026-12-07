@@ -473,6 +473,63 @@ fn split_preserves_am_whose_hann_lobes_are_contained() {
 }
 
 #[test]
+fn a_nyquist_companion_preserves_am_near_the_carrier_split() {
+    for rate in [48_000, 96_000] {
+        let resolution = 48_000.0 / 131_072.0;
+        let hz = 8.0 * resolution;
+        let near_edge = f64::from(rate) / 2.0 - hz;
+        for companion in [0.0, 15_000.0, near_edge] {
+            let findings = split_band_signal(rate, 4, |t| {
+                let am = 1.0 + 0.2 * (std::f64::consts::TAU * hz * t).sin();
+                let companion = 0.3 * sine(companion, t);
+                [262.0, 283.0].map(|bin| 4.0 * am * sine(bin * resolution, t) + companion)
+            });
+            for (channel, split, index) in [
+                (0, EnvelopeBand::Below100, 1),
+                (1, EnvelopeBand::Above100, 2),
+            ] {
+                let coverage = findings.envelope_coverage[channel][index];
+                assert_eq!(
+                    (coverage.narrowed, coverage.unresolved),
+                    (0, 0),
+                    "{rate}/{companion}/{split:?}: {coverage:?}"
+                );
+                for band in [EnvelopeBand::Whole, split] {
+                    let rates: Vec<_> = findings
+                        .pulsing
+                        .iter()
+                        .filter(|p| p.channel == channel && p.envelope_band == band)
+                        .collect();
+                    assert!(
+                        rates.len() == 1
+                            && rates[0].cause == PulsingCause::Modulation
+                            && (rates[0].hz - hz).abs() < 0.03,
+                        "{rate}/{companion}/{split:?}/{band:?}: {rates:?}"
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn steady_carrier_split_and_nyquist_pairs_do_not_create_pulsing() {
+    for rate in [48_000, 96_000] {
+        for gap in [0.75, 1.0, 8.0 * 48_000.0 / 131_072.0] {
+            let companion = f64::from(rate) / 2.0 - gap;
+            let findings = split_band_signal(rate, 4, |t| {
+                [99.5, 101.0].map(|hz| 4.0 * sine(hz, t) + 0.3 * sine(companion, t))
+            });
+            assert!(
+                findings.pulsing.is_empty(),
+                "{rate}/{gap}: {:?}",
+                findings.pulsing
+            );
+        }
+    }
+}
+
+#[test]
 fn steady_tones_near_the_carrier_split_do_not_create_pulsing() {
     let mut failures = Vec::new();
     for (rate, seconds) in [(44_100, 4), (48_000, 4), (96_000, 4), (48_000, 8)] {

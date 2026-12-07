@@ -93,62 +93,80 @@ impl AnalyticEnvelope {
         if reference == 0.0 {
             return coverage;
         }
-        let dc = audio.output[0].re;
-        audio.output[0] = Complex::default();
-        audio.output[1].re += dc / 2.0;
-        let mut total = spectral_power(&audio.output, EnvelopeBand::Whole, audio.resolution());
-        if total <= reference * MINIMUM_RELATIVE_SPECTRAL_POWER {
-            return coverage;
-        }
-
-        let end = audio.output.len();
-        let (edge, unresolved_edge) = nyquist_policy(&audio.output, total);
-        if edge {
-            reference = self.measure_edge_spectrum(audio);
-            total = spectral_power(&audio.output, EnvelopeBand::Whole, audio.resolution());
-            if total <= reference * MINIMUM_RELATIVE_SPECTRAL_POWER {
-                return coverage;
-            }
-        }
+        remove_hann_dc(&mut audio.output);
         let resolution = audio.resolution();
+        let end = audio.output.len();
         let low_end = (1..end)
             .find(|bin| !EnvelopeBand::Below100.includes(usize_f64(*bin) * resolution))
             .unwrap_or(end);
-        let floor = reference * MINIMUM_RELATIVE_SPECTRAL_POWER;
-        let low_power = range_power(&audio.output, 1..low_end);
-        let high_power = (total - low_power).max(0.0);
+        let hann = EnvelopeSpectrum::new(&audio.output, reference, resolution, low_end);
+        if hann.total <= hann.floor {
+            return coverage;
+        }
+
+        let (edge, unresolved_edge) = nyquist_policy(&audio.output, hann.total);
+        let mut spectrum = hann;
+        let mut kaiser = false;
         let mut previous = None;
-        for ((envelope, band), state) in envelopes
-            .iter_mut()
-            .zip(EnvelopeBand::ALL)
-            .zip(&mut coverage)
-        {
-            let (nominal, power, opposite_power) = match band {
-                EnvelopeBand::Whole => (1..end, total, 0.0),
-                EnvelopeBand::Below100 => (1..low_end, low_power, high_power),
-                EnvelopeBand::Above100 => (low_end..end, high_power, low_power),
+        // The lower split has no interaction with the source Nyquist image.
+        // Qualify and reconstruct it from Hann before changing the spectrum.
+        let order = if edge { [1, 0, 2] } else { [0, 1, 2] };
+        for index in order {
+            let band = EnvelopeBand::ALL[index];
+            if edge && band == EnvelopeBand::Whole {
+                reference = self.measure_edge_spectrum(audio);
+                spectrum = EnvelopeSpectrum::new(&audio.output, reference, resolution, low_end);
+                kaiser = true;
+                previous = None;
+            } else if kaiser && spectrum.kaiser_crosses_split(&audio.output, low_end) {
+                // A Kaiser lobe can cross 100 Hz even when the Hann support
+                // is contained. Restore and use the same spectrum for the
+                // split decision, the cut, and the reconstructed envelope.
+
+                audio.fill_window_input(0.0);
+                audio.transform_input();
+                remove_hann_dc(&mut audio.output);
+                spectrum = hann;
+                kaiser = false;
+                previous = None;
+            }
+
+            let (nominal, power, opposite_power, split) = match band {
+                EnvelopeBand::Whole => (1..end, spectrum.total, 0.0, None),
+                EnvelopeBand::Below100 => {
+                    (1..low_end, spectrum.low, spectrum.high, Some(Side::High))
+                }
+                EnvelopeBand::Above100 => {
+                    (low_end..end, spectrum.high, spectrum.low, Some(Side::Low))
+                }
             };
-            if power <= floor || nominal.is_empty() {
+            if power <= spectrum.floor || nominal.is_empty() {
                 continue;
             }
             let Some(retained) = resolved_band(
                 &audio.output,
                 nominal.clone(),
                 power,
-                floor,
-                unresolved_edge,
-                band,
+                spectrum.floor,
+                unresolved_edge && band != EnvelopeBand::Below100,
+                split.filter(|_| !kaiser),
                 opposite_power,
             ) else {
-                *state = WindowCoverage::Unresolved;
+                coverage[index] = WindowCoverage::Unresolved;
                 continue;
             };
             let narrowed = retained != nominal;
-            previous = Some(self.measure_band(audio, envelope, retained, edge, previous.as_ref()));
+            previous = Some(self.measure_band(
+                audio,
+                &mut envelopes[index],
+                retained,
+                kaiser,
+                previous.as_ref(),
+            ));
             if self.centers.is_empty() {
-                *state = WindowCoverage::Unresolved;
+                coverage[index] = WindowCoverage::Unresolved;
             } else if narrowed {
-                *state = WindowCoverage::Narrowed;
+                coverage[index] = WindowCoverage::Narrowed;
             }
         }
         coverage
@@ -220,6 +238,7 @@ impl AnalyticEnvelope {
                 used = band;
             }
         }
+
         for &[weighted, weight] in &self.centers {
             envelope.push(weighted / weight);
         }
@@ -382,24 +401,55 @@ fn rotate_bins(source: &[Complex<f32>], target: &mut [Complex<f32>], step: Compl
     }
 }
 
+fn remove_hann_dc(output: &mut [Complex<f64>]) {
+    let dc = output[0].re;
+    output[0] = Complex::default();
+    output[1].re += dc / 2.0;
+}
+
+#[derive(Clone, Copy)]
+struct EnvelopeSpectrum {
+    total: f64,
+    low: f64,
+    high: f64,
+    floor: f64,
+}
+
+impl EnvelopeSpectrum {
+    fn new(output: &[Complex<f64>], reference: f64, resolution: f64, split: usize) -> Self {
+        let total = spectral_power(output, EnvelopeBand::Whole, resolution);
+        let low = range_power(output, 1..split);
+        Self {
+            total,
+            low,
+            high: (total - low).max(0.0),
+            floor: reference * MINIMUM_RELATIVE_SPECTRAL_POWER,
+        }
+    }
+
+    fn kaiser_crosses_split(self, output: &[Complex<f64>], split: usize) -> bool {
+        if self.high <= self.floor {
+            return false;
+        }
+        let low = range_power(output, boundary_bins(&(1..split), Side::High));
+        let high = range_power(output, boundary_bins(&(split..output.len()), Side::Low));
+        crosses_split(high, low, self.high, self.low)
+    }
+}
+
 fn resolved_band(
     spectrum: &[Complex<f64>],
     nominal: Range<usize>,
     mut power: f64,
     floor: f64,
     unresolved_edge: bool,
-    band: EnvelopeBand,
+    split_side: Option<Side>,
     opposite_power: f64,
 ) -> Option<Range<usize>> {
     let mut retained = nominal.clone();
-    if unresolved_edge && band != EnvelopeBand::Below100 {
+    if unresolved_edge {
         (retained, power) = quiet_cut(spectrum, retained, power, floor, Side::High)?;
     }
-    let split_side = match band {
-        EnvelopeBand::Whole => None,
-        EnvelopeBand::Below100 => Some(Side::High),
-        EnvelopeBand::Above100 => Some(Side::Low),
-    };
     if let Some(side) = split_side
         && split_crossing(spectrum, &retained, side, power, opposite_power)
     {
@@ -463,7 +513,12 @@ fn split_crossing(
         Side::High => (band.end..spectrum.len(), Side::Low),
     };
     let other_near = split_boundary_power(spectrum, &other, side);
-    other_near > power * MAX_CUT_POWER_FRACTION
+    crosses_split(own_near, other_near, power, opposite_power)
+}
+
+fn crosses_split(own_near: f64, other_near: f64, power: f64, opposite_power: f64) -> bool {
+    own_near > power * MAX_CUT_POWER_FRACTION
+        && other_near > power * MAX_CUT_POWER_FRACTION
         && (own_near >= power * MIN_SPLIT_CONCENTRATION
             || other_near >= opposite_power * MIN_SPLIT_CONCENTRATION)
 }

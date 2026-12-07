@@ -436,9 +436,7 @@ impl Welch {
             0.0
         };
         self.mean_power += mean * mean;
-        for (i, (input, window)) in self.input.iter_mut().zip(&self.window).enumerate() {
-            *input = (self.buffer[(i + self.position) % self.window.len()] - mean) * window;
-        }
+        self.fill_window_input(mean);
         self.transform_input();
         let scale = self.rate * self.window.iter().map(|w| w * w).sum::<f64>();
         let last = self.psd.len() - 1;
@@ -446,6 +444,11 @@ impl Welch {
             *sum += value.norm_sqr() * if bin == 0 || bin == last { 1.0 } else { 2.0 } / scale;
         }
         self.windows += 1;
+    }
+    fn fill_window_input(&mut self, mean: f64) {
+        for (i, (input, window)) in self.input.iter_mut().zip(&self.window).enumerate() {
+            *input = (self.buffer[(i + self.position) % self.window.len()] - mean) * window;
+        }
     }
     fn transform_input(&mut self) {
         // All dimensions come from the same FFT plan, so this cannot be a length failure.
