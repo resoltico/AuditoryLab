@@ -507,7 +507,9 @@ jobs:
           - source: model/authored
             shard: 1/2
           - source: render/compiled
-            shard: 0/1
+            shard: 0/2
+          - source: render/compiled
+            shard: 1/2
           - source: analysis/facts
             shard: 0/1
           - source: analysis/rhythm
