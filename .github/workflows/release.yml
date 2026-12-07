@@ -125,7 +125,8 @@ jobs:
       fail-fast: false
       matrix: ${{ fromJSON(needs.check.outputs.installers) }}
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 15
+    # The complete Bash 3.2 suite under Rosetta can take about 30 minutes.
+    timeout-minutes: ${{ matrix.translated && 45 || 15 }}
     defaults:
       run:
         shell: bash
