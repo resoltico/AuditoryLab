@@ -71,18 +71,19 @@ Ctrl-C stops the tone that is playing; while the command waits for an answer, Ct
 
 ```text
 auditorylab analyze recording.m4a
-auditorylab analyze --seconds 30 --format json recording.m4a
+auditorylab analyze --start 15 --seconds 30 --format json recording.m4a
+auditorylab analyze --seconds 30 --format json-with-coverage recording.m4a
 ```
 
 `analyze` decodes a local mono or stereo recording and measures tones, channel-exclusive pitch differences, analytic-envelope rates, low-frequency energy and stereo levels. It opens no audio device. PCM WAV (RIFF, RF64 and BW64), AIFF, FLAC up to 24 bits, MP3, AAC-LC (including M4A), Vorbis, ALAC and CAF are supported through Symphonia; containers also include Ogg and Matroska/WebM. Opus, HE-AAC/SBR and 32-bit FLAC are not supported; convert to 16- or 24-bit WAV or FLAC first. A decoder defect in Symphonia 0.6.1 requires refusing 32-bit FLAC before decoding.
 
 The window starts at zero by default. `--start SECONDS` chooses an absolute whole second from 0 through 86400; `--seconds SECONDS` chooses an at-most duration from 2 through 3600 (default 600). An explicitly empty value exits with usage status 2. Unknown source duration stays unknown, while the report states the actual measured interval, resolutions and codec lossiness. A trustworthy source endpoint clips the request; every successful window contains at least two seconds. Prefix buffering and sequential skipping are bounded; see [measurement budgets](formats.md#input-and-selected-window). Progress goes to stderr; Ctrl-C cancels with status 130. Failed decoding exits with status 1 and a typed diagnostic.
 
-Slow rates need enough data to be resolved. The report's `minimum_resolved_envelope_hz` is the lowest rate the selected window can classify; lower rates are unresolved, not absent. A longer window can improve this limit until the FFT window-size cap is reached. Short windows can still measure faster modulation. Summary and Limits explain the unresolved range.
+Slow rates need enough data to be resolved. The report's `minimum_resolved_envelope_hz` is the lowest rate the selected window can classify; lower rates are unresolved, not absent. A longer window can improve this limit until the FFT window-size cap is reached. Short windows can still measure faster modulation. Summary and Limits explain the unresolved range. Pulsing lists any narrowed or unresolved windows for each channel and carrier band.
 
 A pitch is not a rhythm. Envelope rates matching two detected tones are labeled consistent with beating; symmetric sidebands are labeled a modulation pattern. These are signal descriptions, not proof of deliberate modulation, playback at the ears or measured brain activity. Quiet pairs may be missed. See the [measurement contract](formats.md#recording-measurements) for thresholds and limits.
 
-Use `--format json-with-coverage` when a script needs the number of source FFT windows narrowed or unresolved in each channel and carrier band. Ordinary `--format json` retains its existing schema-4 field set. In both formats, `complete: true` means the job finished. Band coverage can still be restricted or unresolved. [Recording measurements](formats.md#recording-measurements) describes the coverage fields.
+Use `--format json-with-coverage` when a script needs per-channel and per-band counts of narrowed or unresolved source FFT windows. Both JSON formats emit schema 4, and `complete: true` means the job finished. Read the opt-in counts to see whether a finished job had restricted coverage. [Recording measurements](formats.md#recording-measurements) describes the coverage fields.
 
 ## Root and lifecycle
 

@@ -32,7 +32,7 @@ cargo xtask verify-vendor
 actionlint
 ```
 
-The Unix installer qualification harness also needs Python 3.8+ for isolated signal/process-group cases; the installed CLI and standalone installers do not require Python. The PowerShell harness includes actual runspace cancellation and ordinary failure controls on the production transaction; macOS PowerShell helpers do not establish native Windows registry/ACL/runtime behavior.
+The Unix installer qualification harness needs Python 3.8+ for isolated signal and process-group cases. The installed CLI and standalone installers require no Python. The PowerShell harness tests actual runspace cancellation and ordinary failure on the production transaction. Windows registry, ACL and executable behavior require the native Windows harness.
 
 The artwork check needs Python 3.9+ with its standard library; ordinary Rust builds use tracked SVGs without running Python. See the [editable source guide](artwork/onboarding/README.md) for generation and ownership.
 
@@ -64,7 +64,7 @@ Keep local runs short, scoped to one file, with a timeout and output under `targ
 
 ```sh
 TMPDIR="$PWD/target/tmp" cargo mutants --file crates/core/src/render/synthesis.rs \
-  --timeout 60 --cargo-arg=--locked --output target/mutations
+  --re 'in am_gain$' --timeout 60 --cargo-arg=--locked --output target/mutations
 ```
 
 Use `--re` or a bounded shard for the question being investigated. Each selected shard checks its unmutated baseline. Keep Nyquist/pulse-width guards under mutation. Equivalent exclusions use operator/function names with a reason, without line/column numbers. Update CI scopes when code moves; `model/finite.rs` owns finite-value invariants and `model/catalog.rs` owns catalog-name grammar. Lint capping is disabled, so unsafe-code policies still apply to generated mutants. Each worker adds a compiler directory; parallel work needs explicit authorization and a concrete benefit.
@@ -102,7 +102,7 @@ Isolated outputs use a temporary target directory, removed after required output
 
 ## Packaging
 
-Use the [release guide](docs/releasing.md) for native toolchains, icon resources, identity, archives and extracted-package checks. Execute checks on the matching OS/CPU; cross-compilation alone does not exercise native rendering/devices. Use silent recipes for hardware checks. Versioning, tagging, publication and upstream submission require the owner’s authorization. [LICENSE](LICENSE) and the [artwork guide](artwork/README.md) define distribution terms.
+Use the [release guide](docs/releasing.md) for native toolchains, icon resources, identity, archives and extracted-package checks. Execute checks on the matching OS/CPU and use silent recipes for hardware checks. Before release, complete the [AppKit operator check](crates/gui/native/README.md#macos-appkit-qualification) on the source-bound macOS app in an authorized isolated session. Versioning, tagging, publication and upstream submission require the owner’s authorization. [LICENSE](LICENSE) and the [artwork guide](artwork/README.md) define distribution terms.
 
 ## CLI installer verification
 
@@ -143,9 +143,16 @@ On Windows use `python install/prepare-test-release.py target/dist`, followed by
 fresh output directory: staging refuses to overwrite installers or hashes.
 The harnesses use isolated homes/directories and registry fixtures, qualify the
 staged installer bytes against the manifest before execution, and test actual
-CLI publication without opening an audio device. macOS/Linux exercise shell
-startup ownership; Windows exercises PowerShell 5.1 and 7. Native packaging CI
-runs the matching suite, with a translated-shell run on Apple Silicon. The
-release workflow additionally qualifies the exact prepared asset set before
-publication. Local PowerShell helper tests on Unix do not qualify Windows PATH
-or native executable behavior.
+CLI publication without opening an audio device. macOS and Linux exercise shell
+startup ownership. Record the explicit skip for shell-resolution checks when
+zsh or fish is unavailable. A full Unix harness run must reach the
+`All installer checks passed.` marker and exit zero. The internal
+`--verify-primary` mode checks the staged installer and native archive before
+running the extracted CLI's version command. The rest of the install, update
+and uninstall suite requires the full run.
+
+Native packaging CI runs the matching suite, including PowerShell 5.1 and 7
+on Windows. A translated-shell run on Apple Silicon exercises Bash translation
+and selects the Arm64 archive. Qualifying the Intel macOS archive requires a
+matching Intel runner. The release workflow also qualifies the exact prepared
+asset set before publication.
