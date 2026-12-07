@@ -30,11 +30,11 @@ export component TransportBar inherits Rectangle {
     in property <string> operation-summary;
     callback play-stop();
     callback stop-audio();
-    in property <string> play-target;
+
     // Why Play is unavailable; shown in place of the generated line meanwhile.
     in property <string> play-reason;
     in property <bool> playback-busy;
-    in property <string> player-title;
+    in property <string> player-caption;
     callback show-diagnostics();
     in property <string> transport-action;
     in property <string> transport-accessible-name: root.transport-action;
@@ -103,8 +103,7 @@ export component TransportBar inherits Rectangle {
 
                 Text {
                     min-width: 0px;
-                    text: root.player-title + (root.playback-busy || root.play-target == "" ? "" :
-                        Terms.caption-next-play-prefix + root.play-target);
+                    text: root.player-caption;
                     font-weight: 600;
                     wrap: no-wrap;
                     overflow: elide;

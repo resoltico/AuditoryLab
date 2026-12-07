@@ -1,12 +1,24 @@
 //! Recording measurements for `auditorylab analyze`.
-use super::{CliError, library_cli::ReadFormat, library_cli::print_json, output, prose};
+use super::{CliError, library_cli::print_json, output, prose};
 use auditorylab_app::recording::{AnalysisOptions, RecordingError};
 use auditorylab_presentation::{Explain, report::Report};
 use std::path::Path;
 
+#[derive(Clone, Copy, clap::ValueEnum)]
+pub(super) enum RecordingFormat {
+    Text,
+    Json,
+    JsonWithCoverage,
+}
+impl RecordingFormat {
+    pub(super) fn json(self) -> bool {
+        matches!(self, Self::Json | Self::JsonWithCoverage)
+    }
+}
+
 pub(super) fn analyze(
     path: &Path,
-    format: ReadFormat,
+    format: RecordingFormat,
     seconds: u32,
     start: u32,
 ) -> Result<(), CliError> {
@@ -57,10 +69,12 @@ pub(super) fn analyze(
             .join()
             .unwrap_or_else(|panic| std::panic::resume_unwind(panic))
     })?;
-    if format == ReadFormat::Json {
-        print_json(&Report::analyzed_recording(&recording))?;
-    } else {
-        output(
+    match format {
+        RecordingFormat::Json => print_json(&Report::analyzed_recording(&recording))?,
+        RecordingFormat::JsonWithCoverage => {
+            print_json(&Report::analyzed_recording_with_coverage(&recording))?;
+        }
+        RecordingFormat::Text => output(
             format!(
                 "{}\n",
                 prose(&auditorylab_presentation::recording::analysis_description(
@@ -68,7 +82,7 @@ pub(super) fn analyze(
                 ))
             )
             .as_bytes(),
-        )?;
+        )?,
     }
     Ok(())
 }

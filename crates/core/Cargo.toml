@@ -13,6 +13,7 @@ test-support = []
 
 [dependencies]
 realfft.workspace = true
+rustfft.workspace = true
 chrono.workspace = true
 uuid.workspace = true
 libm.workspace = true

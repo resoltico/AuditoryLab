@@ -283,6 +283,21 @@ pub fn timing_caption(
     )
 }
 
+/// Complete accessibility name for the preference details action.
+pub const PREFERENCE_NOTICE_ACTION: &str = "Start here preference notice · Details";
+
+/// Accessible name for the scrollable lesson.
+pub fn lesson_reader_label(topic: Topic) -> String {
+    let heading = heading(topic);
+    format!("Lesson content · {heading}")
+}
+
+/// Compact form of the same visible facts as the wide band cards.
+pub fn band_example_label(band: Band, rate: &str) -> String {
+    let context = band_context(band);
+    format!("{band} · {rate} — {context}")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

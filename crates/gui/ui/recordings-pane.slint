@@ -217,8 +217,7 @@ export component RecordingsPane inherits Rectangle {
                     spacing: 8px;
 
                     Text {
-                        text: Terms.caption-spectrum-title + (root.findings.right-trace == "" ?
-                            Terms.caption-spectrum-mono-legend : Terms.caption-spectrum-stereo-legend);
+                        text: root.findings.spectrum-heading;
                         wrap: word-wrap;
                         min-width: 0px;
                         accessible-role: text;

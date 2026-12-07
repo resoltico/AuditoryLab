@@ -97,6 +97,9 @@ crate::core::diagnostic_codes! {
 
 impl From<auditorylab_core::measurement::MeasurementError> for RecordingError {
     fn from(error: auditorylab_core::measurement::MeasurementError) -> Self {
-        Self::Measurement(error)
+        match error {
+            auditorylab_core::measurement::MeasurementError::Cancelled => Self::Cancelled,
+            error => Self::Measurement(error),
+        }
     }
 }

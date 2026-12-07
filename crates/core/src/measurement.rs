@@ -137,6 +137,17 @@ pub enum MeasurementLimit {
     /// Peaks below the relative reporting floor are omitted.
     PeaksBelowRelativeFloorOmitted,
 }
+/// Coverage of one channel and carrier band, counted in source FFT windows.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct EnvelopeCoverage {
+    /// Source FFT windows considered, including known silent windows.
+    pub windows: u64,
+    /// Windows analyzed after excluding an unresolved carrier region.
+    pub narrowed: u64,
+    /// Windows without a defensible estimate for this band.
+    pub unresolved: u64,
+}
+
 /// Complete measurements of one captured window, with their interpretation limits.
 #[derive(Debug, Clone, PartialEq)]
 pub struct SampleFacts {
@@ -150,7 +161,7 @@ pub struct SampleFacts {
     pub channels: usize,
     /// Actual measured extent relative to the first selected frame.
     pub window: AnalysisWindow,
-    /// Actual usable envelope extent after FFT edge exclusion.
+    /// Outer envelope interval after FFT edge exclusion.
     pub envelope_window: AnalysisWindow,
     /// Tone spectral bin spacing in hertz.
     pub resolution_hz: f64,
@@ -168,6 +179,8 @@ pub struct SampleFacts {
     pub coincident_tones: bool,
     /// Detected analytic-envelope rates.
     pub pulsing: Vec<Pulsing>,
+    /// Per-channel coverage in [`EnvelopeBand::ALL`] order.
+    pub envelope_coverage: Vec<[EnvelopeCoverage; 3]>,
     /// Energy shares at documented threshold frequencies.
     pub low_energy: Vec<EnergyShare>,
     /// Measured channel levels and relationships.

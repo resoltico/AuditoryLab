@@ -2,6 +2,9 @@ export { EntryAddress, LibraryMutationAction } from "library-actions.slint";
 export struct ParameterRow {
     key: string,
     label: string,
+    field-label: string,
+    slider-label: string,
+    diagnostic-label: string,
     help: string,
     text: string,
     staged: bool,
@@ -24,6 +27,18 @@ export struct ComponentRow {
     modulation-shape: int,
     heading: string,
     name: string,
+    remove-label: string,
+    route-label: string,
+    carrier-label: string,
+    modulation-label: string,
+    source-width-label: string,
+    source-shape-label: string,
+    modulation-width-label: string,
+    modulation-shape-label: string,
+    source-width-caption: string,
+    source-shape-caption: string,
+    modulation-width-caption: string,
+    modulation-shape-caption: string,
     context: string,
     error: string,
     parameters: [ParameterRow],
@@ -35,7 +50,7 @@ export struct MetadataRow {
     staged: bool,
     diagnostic: string,
 }
-export struct ModelLane { component: string, label: string, trace: string }
+export struct ModelLane { component: string, label: string, spoken-label: string, trace: string }
 
 // A process-local immutable snapshot binding, independent of row position.
 import { EntryAddress } from "library-actions.slint";
@@ -46,9 +61,8 @@ export struct CatalogRow {
     binding: string,
     title: string,
     collection: string,
-    summary: string,
     bands: string,
-    studied-for: string,
+    teaser: string,
     duration: string,
     dates: string
 }
@@ -67,6 +81,7 @@ export struct DateInput { from-text: string, through-text: string }
 
 // Readable application-owned rhythm facts and normalized schematic geometry.
 export struct LearningBand {
+    compact-label: string,
     name: string,
     range: string,
     rate: string,
@@ -92,6 +107,7 @@ export struct LearningSource {label: string}
 export struct DeviceAnswerChoice { key: string, label: string, selected: bool }
 // One device-check test; the key is the application's test key.
 export struct DeviceTestRow {
+    play-description: string,
     key: string,
     label: string,
     prompt: string,
@@ -103,6 +119,7 @@ export struct RecordingFacts { name: string, path: string, size: string, format:
 
 // Shared finding text and native spectrum geometry.
 export struct RecordingFindings {
+    spectrum-heading: string,
     facts: string,
     summary: string,
     tones: string,

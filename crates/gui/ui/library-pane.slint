@@ -523,9 +523,8 @@ export component LibraryPane inherits Rectangle {
                                     color: Palette.control-foreground;
                                 }
 
-                                if item.summary != "" || item.studied-for != "": Text {
-                                    text: item.summary + (item.summary != "" &&
-                                        item.studied-for != "" ? Terms.caption-dot-separator : "") + item.studied-for;
+                                if item.teaser != "": Text {
+                                    text: item.teaser;
                                     min-width: 0px;
                                     wrap: word-wrap;
                                     color: Palette.control-foreground.with-alpha(0.72);
@@ -865,6 +864,7 @@ export component LibraryPane inherits Rectangle {
                                 Text {
                                     min-width: 0px;
                                     text: lane.label;
+                                    accessible-role: none;
                                     wrap: word-wrap;
                                     vertical-stretch: 0;
                                 }
@@ -874,7 +874,7 @@ export component LibraryPane inherits Rectangle {
                                     border-radius: 4px;
                                     background: Palette.control-background;
                                     accessible-role: image;
-                                    accessible-label: lane.label + Terms.caption-calculated-pattern;
+                                    accessible-label: lane.spoken-label;
 
                                     Path {
                                         x: 4px;

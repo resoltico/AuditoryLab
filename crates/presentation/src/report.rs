@@ -348,6 +348,15 @@ struct SpectrumPointReport {
     dbfs_per_hz: f64,
 }
 #[derive(Debug, Clone, Serialize)]
+struct EnvelopeCoverageReport {
+    channel: usize,
+    envelope_band: String,
+    windows: u64,
+    narrowed: u64,
+    unresolved: u64,
+}
+
+#[derive(Debug, Clone, Serialize)]
 struct AnalysisReport {
     frames: u64,
     source_frames: Option<u64>,
@@ -360,6 +369,8 @@ struct AnalysisReport {
     channels: usize,
     window: WindowReport,
     envelope_window: WindowReport,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    envelope_coverage: Option<Vec<EnvelopeCoverageReport>>,
     resolution_hz: f64,
     envelope_resolution_hz: f64,
     minimum_resolved_envelope_hz: f64,
@@ -416,6 +427,7 @@ impl From<&auditorylab_app::recording::Analysis> for AnalysisReport {
                 start_seconds: a.envelope_window.start_seconds,
                 end_seconds: a.envelope_window.end_seconds,
             },
+            envelope_coverage: None,
             resolution_hz: a.resolution_hz,
             envelope_resolution_hz: a.envelope_resolution_hz,
             minimum_resolved_envelope_hz: a.minimum_resolved_envelope_hz,
@@ -633,13 +645,49 @@ impl Report {
     /// Complete measurements and the identity of their admitted source.
     #[must_use]
     pub fn analyzed_recording(recording: &auditorylab_app::recording::AnalyzedRecording) -> Self {
+        Self::recording_measurements(recording, None)
+    }
+
+    /// Opt-in machine report with actual envelope coverage.
+    #[must_use]
+    pub fn analyzed_recording_with_coverage(
+        recording: &auditorylab_app::recording::AnalyzedRecording,
+    ) -> Self {
+        use auditorylab_core::measurement::EnvelopeBand;
+        let coverage = recording
+            .analysis
+            .envelope_coverage
+            .iter()
+            .enumerate()
+            .flat_map(|(channel, bands)| {
+                EnvelopeBand::ALL
+                    .into_iter()
+                    .zip(bands)
+                    .map(move |(band, count)| EnvelopeCoverageReport {
+                        channel,
+                        envelope_band: band.key().into(),
+                        windows: count.windows,
+                        narrowed: count.narrowed,
+                        unresolved: count.unresolved,
+                    })
+            })
+            .collect();
+        Self::recording_measurements(recording, Some(coverage))
+    }
+
+    fn recording_measurements(
+        recording: &auditorylab_app::recording::AnalyzedRecording,
+        coverage: Option<Vec<EnvelopeCoverageReport>>,
+    ) -> Self {
+        let mut analysis = AnalysisReport::from(&recording.analysis);
+        analysis.envelope_coverage = coverage;
         Self::success(Success::AnalyzeRecording(RecordingPayload {
             complete: true,
             recording: RecordingReport {
                 path: recording.file.path.clone(),
                 bytes: recording.file.bytes,
                 format: recording.file.format,
-                analysis: Some(AnalysisReport::from(&recording.analysis)),
+                analysis: Some(analysis),
             },
         }))
     }

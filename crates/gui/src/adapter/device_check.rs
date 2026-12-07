@@ -11,6 +11,7 @@ impl SlintAdapter {
         &self,
         ui: &MainWindow,
         actions: &auditorylab_app::workspace::WorkspaceActions,
+        play_reason: &str,
     ) {
         let workspace = self.workspace.borrow();
         let Some(workspace) = workspace.as_ref() else {
@@ -24,6 +25,10 @@ impl SlintAdapter {
                 key: test.test.key().into(),
                 label: test.test.label().into(),
                 prompt: read_only(&check_text::test_prompt(test.test)),
+                play_description: read_only(&check_text::play_action_description(
+                    test.test,
+                    play_reason,
+                )),
                 selected: test.selected,
                 answers: ModelRc::new(VecModel::from(
                     test.test
@@ -97,6 +102,7 @@ impl SlintAdapter {
             facts: read_only(&f.facts),
             summary: read_only(&f.summary),
             tones: read_only(&f.tones),
+            spectrum_heading: recording_text::spectrum_heading(analysis.channels == 2).into(),
             ears: read_only(&f.ears),
             pulsing: read_only(&f.pulsing),
             low_tone_interpretation: read_only(&f.low_tones.interpretation),

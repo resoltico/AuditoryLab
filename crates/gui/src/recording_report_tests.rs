@@ -43,6 +43,38 @@ pub(super) fn open(h: &Harness, path: &std::path::Path) {
     h.settle();
 }
 #[test]
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "fixture uses WAV PCM16 samples"
+)]
+fn recording_pulsing_announces_actual_unresolved_windows() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("near-nyquist.wav");
+    pcm_file(&path, 8_000, |frame| {
+        let t = f64::from(frame) / 8_000.0;
+        [(8_000.0 * (std::f64::consts::TAU * 3_999.5 * t).sin()) as i16]
+    });
+    let h = Harness::new();
+    let ui = h.ui();
+    ui.invoke_tab_changed(3);
+    h.settle();
+    open(&h, &path);
+    ui.invoke_analyze_recording("".into(), "".into());
+    h.wait_for_files();
+    h.settle();
+    let text = ui.get_recording_findings().pulsing;
+    assert!(text.contains("in the measurable portions"), "{text}");
+    assert!(text.contains("Mono · whole band coverage:"), "{text}");
+    assert!(text.contains("2 unresolved"), "{text}");
+    let item = reveal_scrolled_control(&h, text.as_str(), "Recording content");
+    assert_eq!(
+        item.accessible_string_property(AccessibleStringProperty::Label)
+            .as_deref(),
+        Some(text.as_str()),
+    );
+}
+
+#[test]
 fn recording_wording_legend_and_window_hint_follow_analysis() {
     use auditorylab_app::core::measurement::{SPECTRUM_CHART_RANGE_HZ, SPECTRUM_PSD_FLOOR};
     use auditorylab_app::recording::AnalysisOptions;

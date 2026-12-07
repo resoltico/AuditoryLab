@@ -123,6 +123,10 @@ impl Harness {
 
     fn with_startup_workspace(workspace: Workspace) -> Self {
         install();
+        Self::with_installed_platform(workspace)
+    }
+
+    fn with_installed_platform(workspace: Workspace) -> Self {
         let windows = Windows::new().unwrap();
         let requests = Rc::new(RefCell::new(Vec::new()));
         let adapter = SlintAdapter::install(
@@ -686,6 +690,83 @@ fn an_explicit_tab_choice_applies_before_the_next_projection() {
     h.settle();
     assert_eq!(ui.get_tab_index(), 1);
     assert_eq!(h.adapter.inspect(|w| w.view()), View::Workbench);
+}
+
+#[test]
+fn workbench_projects_complete_parameter_remove_and_transport_messages() {
+    let h = Harness::new();
+    let ui = h.ui();
+    h.workbench();
+    ui.invoke_add_component(ui.get_document(), 0);
+    h.settle();
+    let field = "Steady tone · Component 1: Tone frequency (Hz)";
+    assert!(
+        find_control(ui, |item| item.is_visible()
+            && item
+                .accessible_string_property(AccessibleStringProperty::Label)
+                .as_deref()
+                == Some(field))
+        .is_some()
+    );
+    for caption in [
+        "Steady tone · Component 1: route",
+        "Steady tone · Component 1: carrier",
+        "Steady tone · Component 1: modulation",
+    ] {
+        assert!(action_button(ui, caption).is_visible());
+    }
+    assert!(labelled(ui, "Remove Steady tone · Component 1").is_visible());
+    let owner = h.component_key(0);
+    ui.invoke_stage_parameter(
+        parameter_field(&owner, ParameterId::ToneFrequency),
+        "incorrect".into(),
+    );
+    h.settle();
+    let diagnostic =
+        "Steady tone · Component 1: Tone frequency (Hz) · Tone frequency: enter a finite number";
+    assert!(labelled(ui, diagnostic).is_visible());
+
+    ui.invoke_restore_parameter(parameter_field(&owner, ParameterId::ToneFrequency));
+    ui.invoke_commit_metadata(
+        metadata_field_handle(&ui.get_document(), MetadataField::Title),
+        "Projection target".into(),
+    );
+    h.settle();
+    assert_eq!(
+        ui.get_player_caption(),
+        "Not playing · Next Play: Projection target"
+    );
+    assert_eq!(ui.get_player_title(), "Not playing");
+}
+
+#[test]
+fn device_refusal_and_learning_have_complete_spoken_labels() {
+    let h = Harness::new();
+    let ui = h.ui();
+    ui.invoke_tab_changed(2);
+    h.settle();
+    let description = "Left channel · Device playback is disabled for this workspace.";
+    assert!(
+        find_control(ui, |item| {
+            item.is_visible()
+                && item
+                    .accessible_string_property(AccessibleStringProperty::Label)
+                    .as_deref()
+                    == Some("Play test tone")
+                && item
+                    .accessible_string_property(AccessibleStringProperty::Description)
+                    .as_deref()
+                    == Some(description)
+        })
+        .is_some()
+    );
+
+    ui.invoke_open_learning(0);
+    h.settle();
+    ui.set_onboarding_notice("Preference recovery details".into());
+    h.settle();
+    assert!(action_button(ui, "Lesson content · Start here").is_visible());
+    assert!(action_button(ui, "Start here preference notice · Details").is_visible());
 }
 
 #[test]
@@ -3058,6 +3139,7 @@ fn save_desktop_review_frame(ui: &MainWindow, destination: &std::path::Path, nam
     let layout_audio_active = ui.get_playback_busy();
     if layout_audio_active {
         ui.set_player_title("Audio task active (layout fixture)".into());
+        ui.set_player_caption("Audio task active (layout fixture)".into());
         assert_eq!(ui.get_player_title(), "Audio task active (layout fixture)");
     }
     let pixels = ui.window().take_snapshot().unwrap();
@@ -6476,7 +6558,14 @@ fn recording_analysis_callbacks_project_all_findings_at_compact_large_text_size(
 fn recording_analysis_review_screenshots() {
     use slint::private_unstable_api::re_exports::ColorScheme;
 
-    let h = Harness::new();
+    let (workspace, _library, _store) = bound_workspace(
+        auditorylab_app::services::catalog().unwrap(),
+        Capabilities::no_device_playback(),
+    );
+    install();
+    let context = slint::private_unstable_api::ensure_context().unwrap();
+    context.set_color_scheme(ColorScheme::Dark);
+    let h = Harness::with_installed_platform(workspace);
     let ui = h.ui();
     ui.set_monitor_open(false);
     ui.invoke_tab_changed(3);
@@ -6484,15 +6573,26 @@ fn recording_analysis_review_screenshots() {
     let destination =
         std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/tmp/recording-visuals");
     std::fs::create_dir_all(&destination).unwrap();
-    let window = WindowInner::from_pub(ui.window());
+    let switch_to = |scheme| {
+        if context.color_scheme(None) != scheme {
+            context.set_color_scheme(scheme);
+            h.settle();
+            // The first pixels evaluate the animated widget bindings.
+            // Their colors take 150 ms to settle in the pinned toolkit.
+            ui.window().take_snapshot().unwrap();
+            std::thread::sleep(Duration::from_millis(200));
+            h.settle();
+        }
+    };
     let schemes = [("light", ColorScheme::Light), ("dark", ColorScheme::Dark)];
     ui.window().set_size(slint::PhysicalSize::new(1280, 900));
+    h.settle();
+    save_desktop_review_frame(ui, &destination, "cold-dark-empty");
     for (appearance, scheme) in schemes {
-        window.context().set_color_scheme(scheme);
-        h.settle();
+        switch_to(scheme);
         save_desktop_review_frame(ui, &destination, &format!("{appearance}-empty"));
     }
-    window.context().set_color_scheme(ColorScheme::Light);
+    switch_to(ColorScheme::Light);
 
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../app/tests/fixtures/recording/tone.flac");
@@ -6505,20 +6605,7 @@ fn recording_analysis_review_screenshots() {
     ui.invoke_analyze_recording("".into(), "".into());
     h.wait_for_files();
     h.settle();
-    for (width, height, size, name) in [(1280, 900, 13.0, "wide"), (680, 600, 26.0, "compact")] {
-        ui.set_ui_size(size);
-        ui.window()
-            .set_size(slint::PhysicalSize::new(width, height));
-        h.settle();
-        for (label, section) in [
-            ("Tones", "tones"),
-            ("Low tones", "low-tones"),
-            ("Limits", "limits"),
-        ] {
-            reveal_scrolled_control(&h, label, "Recording content");
-            save_desktop_review_frame(ui, &destination, &format!("{name}-{section}"));
-        }
-    }
+    capture_recording_review_sections(&h, &destination);
 
     let stereo = destination.join("low-tone-stereo.wav");
     let mono = destination.join("mono-silence.wav");
@@ -6548,8 +6635,7 @@ fn recording_analysis_review_screenshots() {
                 .set_size(slint::PhysicalSize::new(width, height));
             h.settle();
             for (appearance, scheme) in schemes {
-                window.context().set_color_scheme(scheme);
-                h.settle();
+                switch_to(scheme);
                 reveal_scrolled_control(&h, first.label.as_str(), "Recording content");
                 save_desktop_review_frame(
                     ui,
@@ -6557,8 +6643,7 @@ fn recording_analysis_review_screenshots() {
                     &format!("{appearance}-{layout}-{name}-energy"),
                 );
             }
-            window.context().set_color_scheme(ColorScheme::Light);
-            h.settle();
+            switch_to(ColorScheme::Light);
             let spectrum = format!("{spectrum_title} · {legend}");
             reveal_scrolled_control(&h, &spectrum, "Recording content");
             save_desktop_review_frame(ui, &destination, &format!("{layout}-{name}-legend"));
@@ -6567,6 +6652,24 @@ fn recording_analysis_review_screenshots() {
 
     let _ = recording_report_tests::coincident_spectrum(&h, &destination.join("coincident.wav"));
     save_desktop_review_frame(ui, &destination, "wide-coincident");
+}
+
+fn capture_recording_review_sections(h: &Harness, destination: &std::path::Path) {
+    let ui = h.ui();
+    for (width, height, size, name) in [(1280, 900, 13.0, "wide"), (680, 600, 26.0, "compact")] {
+        ui.set_ui_size(size);
+        ui.window()
+            .set_size(slint::PhysicalSize::new(width, height));
+        h.settle();
+        for (label, section) in [
+            ("Tones", "tones"),
+            ("Low tones", "low-tones"),
+            ("Limits", "limits"),
+        ] {
+            reveal_scrolled_control(h, label, "Recording content");
+            save_desktop_review_frame(ui, destination, &format!("{name}-{section}"));
+        }
+    }
 }
 
 #[test]

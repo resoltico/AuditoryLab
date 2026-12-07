@@ -46,7 +46,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         "caption-analysis-start-default",
         "caption-analysis-length-default",
         "caption-cancel-analysis",
-        "caption-spectrum-title",
         "caption-spectrum-low",
         "caption-spectrum-center",
         "caption-spectrum-high",

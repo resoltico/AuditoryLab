@@ -96,9 +96,9 @@ enum Command {
         /// Local audio file to decode and measure.
         #[arg(value_name = "FILE")]
         file: PathBuf,
-        /// Output as readable text or JSON for scripts.
+        /// Output as text, JSON, or JSON with envelope coverage.
         #[arg(long, value_enum, default_value = "text")]
-        format: library_cli::ReadFormat,
+        format: recording_cli::RecordingFormat,
         #[arg(long, value_name = "SECONDS", value_parser = recording_cli::parse_duration,
             default_value_t = AnalysisOptions::DEFAULT_SECONDS,
             help = recording_cli::duration_help())]
@@ -623,10 +623,7 @@ fn command_output(command: Option<&Command>) -> Option<(bool, Operation)> {
         Command::Export { .. } => (false, Operation::Export),
         Command::Play(_) => (false, Operation::Play),
         Command::DeviceCheck => (false, Operation::DeviceCheck),
-        Command::Analyze { format, .. } => (
-            *format == library_cli::ReadFormat::Json,
-            Operation::AnalyzeRecording,
-        ),
+        Command::Analyze { format, .. } => (format.json(), Operation::AnalyzeRecording),
     })
 }
 

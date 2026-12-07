@@ -39,7 +39,6 @@ pub(crate) fn initialize_presentation(terms: &crate::generated::Terms<'_>) {
     );
     terms.set_caption_analysis_length_default(AnalysisOptions::DEFAULT_SECONDS.to_string().into());
     terms.set_caption_cancel_analysis(text::recording::CANCEL_ANALYSIS.into());
-    terms.set_caption_spectrum_title(spectrum.title.into());
     terms.set_caption_spectrum_low(low.into());
     terms.set_caption_spectrum_center(center.into());
     terms.set_caption_spectrum_high(high.into());

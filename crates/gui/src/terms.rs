@@ -77,10 +77,6 @@ chrome! {
         Partial => ("status-partial", "Partial"),
     }
     Caption {
-        Space => ("caption-space", " "),
-        DotSeparator => ("caption-dot-separator", " · "),
-        DashSeparator => ("caption-dash-separator", " — "),
-        ColonSeparator => ("caption-colon-separator", ": "),
         Ellipsis => ("caption-ellipsis", "…"),
         PositiveSign => ("caption-positive-sign", "+"),
         AxisZero => ("caption-axis-zero", "0"),
@@ -90,7 +86,6 @@ chrome! {
         PreferenceNotice => ("caption-preference-notice", "Preference notice"),
         PreferenceNoticeContents => ("caption-preference-notice-contents", "Full preference notice · Path, cause and recovery"),
         LearningTopics => ("caption-learning-topics", "Learning topics"),
-        LessonContentPrefix => ("caption-lesson-content-prefix", "Lesson content · "),
         SoundConstruction => ("caption-sound-construction", "Sound construction"),
         ExploreLibrary => ("caption-explore-library", "Explore the Library"),
         ExploreLibraryDescription => ("caption-explore-library-description", "Inspect a ready-made sound and the research behind it."),
@@ -100,8 +95,6 @@ chrome! {
         RecordingContent => ("caption-recording-content", "Recording content"),
         AnalysisStart => ("caption-analysis-start", "Absolute analysis start in seconds"),
         AnalysisLength => ("caption-analysis-length", "Analysis window length in seconds"),
-        SpectrumMonoLegend => ("caption-spectrum-mono-legend", " · mono trace in blue"),
-        SpectrumStereoLegend => ("caption-spectrum-stereo-legend", " · left solid blue, right dashed orange"),
         ShowNoticeDetails => ("caption-show-notice-details", "Details"),
         AudioControls => ("caption-audio-controls", "Audio controls"),
         LibraryFilters => ("caption-library-filters", "Filters"),
@@ -149,14 +142,11 @@ chrome! {
             Artwork Licenses"),
         LicenseTermsHelp => ("caption-license-terms-help", "Complete software and owner artwork \
             license terms"),
-        SamplesCommonSymmetricScale => ("caption-samples-common-symmetric-scale", " samples, \
-            common symmetric scale ±"),
         DetailsDialog => ("caption-details-dialog", "Details…"),
         AudioDetailsDialog => ("caption-audio-details-dialog", "Audio details…"),
         FullAudioDiagnosticsAndCaptureSource => ("caption-full-audio-diagnostics-and-capture-sourc\
             e", "Full \
             audio diagnostics and capture source"),
-        Slider => ("caption-slider", " slider"),
         File => ("caption-file", "File"),
         Help => ("caption-help", "Help"),
         TaskDetailsDialog => ("caption-task-details-dialog", "Task details…"),
@@ -171,14 +161,6 @@ chrome! {
         LibraryStorageAndRecovery => ("caption-library-storage-and-recovery", "Library storage \
             and recovery"),
         WaveformPattern => ("caption-waveform-pattern", "Waveform pattern"),
-        CalculatedPattern => ("caption-calculated-pattern", " calculated pattern"),
-        SourcePulseWidth => ("caption-source-pulse-width", "Source pulse width"),
-        SourcePulseShape => ("caption-source-pulse-shape", "Source pulse shape"),
-        ModulationPulseWidth => ("caption-mod-width", "Modulation pulse width"),
-        ModulationPulseShape => ("caption-mod-shape", "Modulation pulse shape"),
-        ChannelRoutingSuffix => ("caption-channel-routing-suffix", ": route"),
-        CarrierSuffix => ("caption-carrier-suffix", ": carrier"),
-        ModulationSuffix => ("caption-modulation-suffix", ": modulation"),
         ChooseComponent => ("caption-choose-component", "Start with"),
         AddComponent => ("caption-add-component", "Add a component"),
         DocumentLocation => ("caption-document-location", "Location"),
@@ -186,6 +168,5 @@ chrome! {
         SavedAudioHelp => ("caption-saved-audio-help", "Live playback continues until Stop. These \
             settings affect saved recipes and WAV export."),
         OutputMonitorHeight => ("caption-output-monitor-height", "Output monitor height"),
-        NextPlayPrefix => ("caption-next-play-prefix", " · Next Play: "),
     }
 }

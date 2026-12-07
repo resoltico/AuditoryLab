@@ -58,7 +58,7 @@ impl SlintAdapter {
         *self.control_choices.borrow_mut() = controls;
         self.project_control_choices(ui);
         self.project_learning(ui);
-        self.project_device_check(ui, &actions);
+        self.project_device_check(ui, &actions, &action_text.play_reason);
         self.project_view_captions(ui, &editor);
         self.reconcile_document(ui, &editor);
         if let Some(workspace) = self.workspace.borrow().as_ref() {
@@ -110,13 +110,18 @@ impl SlintAdapter {
         ui.set_pair_add_reason(read_only(&action_text.pair_add_reason));
         ui.set_add_reason(read_only(&action_text.add_component_reason));
         ui.set_removed_component(read_only(&action_text.removed_component));
+        ui.set_undo_remove_description(read_only(
+            &auditorylab_presentation::workspace::undo_remove_description(
+                &action_text.removed_component,
+                &action_text.add_component_reason,
+            ),
+        ));
         ui.set_can_restore_component(actions.can_restore_component());
         ui.set_playback_busy(actions.playback_busy());
         ui.set_exporting(actions.exporting);
         ui.set_transport_enabled(actions.transport_enabled());
         ui.set_transport_action(read_only(&action_text.transport_label));
         ui.set_transport_accessible_name(read_only(&action_text.transport_accessible_name));
-        ui.set_play_target(read_only(&action_text.play_target));
         ui.set_file_activity(read_only(&action_text.file_activity));
         ui.set_status(read_only(&action_text.operation_details));
     }
@@ -198,7 +203,8 @@ impl SlintAdapter {
             }
             entries[index].key = component.key;
             let entry = &entries[index];
-            reconcile_parameters(&entry.parameters, &component.parameters, editor);
+            let name = auditorylab_presentation::workspace::component_name(component);
+            reconcile_parameters(&entry.parameters, &component.parameters, editor, &name);
             let row = component_row(entry, component, editor, &self.control_choices.borrow());
             if self.components.row_data(index).as_ref() != Some(&row) {
                 self.components.set_row_data(index, row);
@@ -207,13 +213,14 @@ impl SlintAdapter {
     }
 
     pub(super) fn new_entry(component: &ComponentView, editor: &EditorView) -> ComponentEntry {
+        let name = auditorylab_presentation::workspace::component_name(component);
         ComponentEntry {
             key: component.key,
             parameters: Rc::new(VecModel::from(
                 component
                     .parameters
                     .iter()
-                    .map(|field| parameter_row(field, editor))
+                    .map(|field| parameter_row(field, editor, &name))
                     .collect::<Vec<_>>(),
             )),
         }
@@ -233,6 +240,7 @@ impl SlintAdapter {
         };
         let transport_text = auditorylab_presentation::workspace::transport_view(&transport);
         ui.set_player_title(read_only(&transport_text.player_title));
+        ui.set_player_caption(read_only(&transport_text.player_caption));
         ui.set_elapsed(read_only(&transport_text.elapsed));
         ui.set_generated(read_only(&transport_text.generated));
         ui.set_generated_details(read_only(&transport_text.generated_details));
@@ -471,12 +479,13 @@ impl SlintAdapter {
             _ => true,
         };
         if changed || ui.get_scale_label().is_empty() {
-            ui.set_scale_label(
-                auditorylab_presentation::workspace::monitor::waveform_axis_label(
-                    output.capture.as_deref(),
-                )
-                .into(),
-            );
+            use auditorylab_presentation::workspace::monitor::{
+                waveform_axis_label, waveform_lane_label,
+            };
+            let limit = waveform_axis_label(output.capture.as_deref());
+            ui.set_left_axis_label(waveform_lane_label(ViewCaption::Left.label(), &limit).into());
+            ui.set_right_axis_label(waveform_lane_label(ViewCaption::Right.label(), &limit).into());
+            ui.set_scale_label(limit.into());
         }
         if changed {
             // Paths are rebuilt only for another capture, never for
@@ -518,14 +527,11 @@ impl SlintAdapter {
                         .map(|lane| {
                             let stereo: Vec<_> = lane.columns.iter().map(|e| [*e; 2]).collect();
                             let [trace, _] = scope::paths(&stereo, 1.0);
+                            let label = auditorylab_presentation::workspace::monitor::model_view_lane_label(lane);
                             ModelLane {
                                 component: lane.owner.component().get().to_string().into(),
-                                label:
-
-                                auditorylab_presentation::workspace::monitor::model_view_lane_label(
-                                        lane,
-                                    )
-                                    .into(),
+                                spoken_label: auditorylab_presentation::workspace::monitor::calculated_pattern_label(&label).into(),
+                                label: label.into(),
                                 trace: trace.into(),
                             }
                         })
@@ -545,16 +551,21 @@ pub(super) fn selected_option<K>(view: &auditorylab_app::workspace::ChoiceView<K
         .unwrap_or(-1)
 }
 
-pub(super) fn parameter_row(view: &ParameterView, editor: &EditorView) -> ParameterRow {
+pub(super) fn parameter_row(view: &ParameterView, editor: &EditorView, name: &str) -> ParameterRow {
     let text = auditorylab_presentation::workspace::parameter_text(view, editor);
     #[expect(
         clippy::cast_possible_truncation,
         reason = "A normalized slider position rounds to the renderer's f32; values stay binary64"
     )]
     let position = view.slider.unwrap_or(0.0) as f32;
+    let [field_label, slider_label, diagnostic_label] =
+        auditorylab_presentation::workspace::parameter_accessible_labels(name, &text);
     ParameterRow {
         key: view.handle.to_string().into(),
         label: text.label.as_str().into(),
+        field_label: field_label.into(),
+        slider_label: slider_label.into(),
+        diagnostic_label: diagnostic_label.into(),
         help: text.help.into(),
         text: view.text.as_str().into(),
         staged: view.staged,
@@ -571,7 +582,17 @@ pub(super) fn component_row(
     editor: &EditorView,
     choices: &[auditorylab_app::workspace::ControlChoices],
 ) -> ComponentRow {
-    let text = auditorylab_presentation::workspace::component_text(view, editor);
+    use auditorylab_presentation::workspace as wording;
+    let text = wording::component_text(view, editor);
+    let [
+        route_label,
+        carrier_label,
+        modulation_label,
+        source_width_label,
+        source_shape_label,
+        modulation_width_label,
+        modulation_shape_label,
+    ] = wording::component_control_labels(&text.name);
     ComponentRow {
         key: entry.key.to_string().into(),
         id: view.id.get().to_string().into(),
@@ -597,6 +618,18 @@ pub(super) fn component_row(
         modulation_shape: control_index(choices, view.key, ControlMenu::ModulationShape),
         heading: text.heading.into(),
         name: text.name.as_str().into(),
+        remove_label: text.remove_label.into(),
+        route_label: route_label.into(),
+        carrier_label: carrier_label.into(),
+        modulation_label: modulation_label.into(),
+        source_width_label: source_width_label.into(),
+        source_shape_label: source_shape_label.into(),
+        modulation_width_label: modulation_width_label.into(),
+        modulation_shape_label: modulation_shape_label.into(),
+        source_width_caption: wording::SOURCE_PULSE_WIDTH.into(),
+        source_shape_caption: wording::SOURCE_PULSE_SHAPE.into(),
+        modulation_width_caption: wording::MODULATION_PULSE_WIDTH.into(),
+        modulation_shape_caption: wording::MODULATION_PULSE_SHAPE.into(),
         context: text.context.as_str().into(),
         error: text.error.as_str().into(),
         parameters: ModelRc::from(entry.parameters.clone()),
@@ -615,10 +648,11 @@ pub(super) fn reconcile_parameters(
     model: &VecModel<ParameterRow>,
     views: &[ParameterView],
     editor: &EditorView,
+    name: &str,
 ) {
     let mut rows: Vec<_> = views
         .iter()
-        .map(|field| parameter_row(field, editor))
+        .map(|field| parameter_row(field, editor, name))
         .collect();
     let mut shown = std::collections::BTreeSet::new();
     for row in rows.iter_mut().rev() {
@@ -803,6 +837,7 @@ impl SlintAdapter {
         // Choices have no changing inputs. Retain their model identity so unrelated
         // document/progress updates cannot rebuild an open native picker.
         if ui.get_learning_topics().row_count() == 0 {
+            ui.set_learning_notice_action(text::PREFERENCE_NOTICE_ACTION.into());
             ui.set_learning_topics(
                 Rc::new(VecModel::from(
                     Topic::ALL
@@ -832,10 +867,12 @@ impl SlintAdapter {
                                     50.0 - amplitude * 50.0
                                 );
                             }
+                            let rate = format!("{} cycles/s", example.example_hz);
                             crate::generated::LearningBand {
+                                compact_label: text::band_example_label(example.band, &rate).into(),
                                 name: example.band.to_string().into(),
                                 range: example.band.interval().into(),
-                                rate: format!("{} cycles/s", example.example_hz).into(),
+                                rate: rate.into(),
                                 context: text::band_context(example.band).into(),
                                 trace: trace.into(),
                             }
@@ -908,6 +945,7 @@ impl SlintAdapter {
             ui.set_learning_topic(i32::try_from(learning.topic.index()).unwrap_or(0));
             ui.set_learning_construction(i32::try_from(learning.construction.index()).unwrap_or(0));
             ui.set_learning_heading(text::heading(learning.topic).into());
+            ui.set_learning_reader_label(text::lesson_reader_label(learning.topic).into());
             ui.set_learning_body(text::body(learning.topic).into());
             ui.set_learning_details(text::details(learning.topic, learning.construction).into());
             ui.set_learning_example_action(if learning.topic == Topic::SoundTypes {

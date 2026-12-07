@@ -102,7 +102,6 @@ export component NumericField inherits LineEdit {
 export component ParameterControl inherits VerticalBox {
     in property <ParameterRow> parameter;
     in property <string> owner;
-    in property <string> context;
     in property <bool> compact:false;
     in property <length> ui-size:13px;
     in property <bool> edits-suspended:false;
@@ -135,7 +134,7 @@ export component ParameterControl inherits VerticalBox {
         // Dragging replaces the value binding; keep following committed values.
         property <float> committed: root.parameter.position;
             changed committed => { self.value = self.committed; }
-            accessible-label: root.context + Terms.caption-colon-separator + root.parameter.label + Terms.caption-slider;
+            accessible-label: root.parameter.slider-label;
             changed(value) => {
                 root.slide(root.parameter.key, value);
             }
@@ -156,7 +155,7 @@ export component ParameterControl inherits VerticalBox {
                 edits-suspended: root.edits-suspended;
                 staged: root.parameter.staged;
                 horizontal-stretch: 0;
-                accessible-label: root.context + Terms.caption-colon-separator + root.parameter.label;
+                accessible-label: root.parameter.field-label;
                 accessible-description: root.parameter.diagnostic != "" ? root.parameter.diagnostic
                     : root.parameter.help;
                 restore(owner) => { root.restore(owner); }
@@ -180,8 +179,7 @@ export component ParameterControl inherits VerticalBox {
         wrap: word-wrap;
         min-width: 0px;
         vertical-stretch: 0;
-        accessible-label: root.context + Terms.caption-colon-separator + root.parameter.label + Terms.caption-dot-separator +
-            root.parameter.diagnostic;
+        accessible-label: root.parameter.diagnostic-label;
         accessible-live-region: polite;
     }
 }

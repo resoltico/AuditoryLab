@@ -326,6 +326,7 @@ fn measure_decoder(
     let mut measurement = None;
     let mut cursor = 0_u64;
     let mut measured = 0_u64;
+    let cancelled = || cancel.is_requested();
     while cursor < end && decoder.next(cancel)? {
         for frame in decoder.samples.chunks_exact(decoder.channels) {
             if cursor >= end {
@@ -336,14 +337,14 @@ fn measure_decoder(
                     progress.set_phase(ProgressPhase::Processing);
                 }
                 if let Some(accumulator) = &mut measurement {
-                    Measurement::push(accumulator, frame)?;
+                    Measurement::push_cancellable(accumulator, frame, &cancelled)?;
                 } else {
                     prefix.extend_from_slice(frame);
                     if prefix.len() == prefix_capacity {
                         let mut accumulator =
                             Measurement::new(decoder.rate, decoder.channels, selected)?;
                         for buffered in prefix.chunks_exact(decoder.channels) {
-                            accumulator.push(buffered)?;
+                            accumulator.push_cancellable(buffered, &cancelled)?;
                         }
                         prefix.clear();
                         measurement = Some(accumulator);
@@ -375,12 +376,12 @@ fn measure_decoder(
     } else {
         let mut accumulator = Measurement::new(decoder.rate, decoder.channels, measured)?;
         for frame in prefix.chunks_exact(decoder.channels) {
-            accumulator.push(frame)?;
+            accumulator.push_cancellable(frame, &cancelled)?;
         }
         accumulator
     };
     progress.set_phase(ProgressPhase::Completing);
-    let samples = accumulator.finish(&|| cancel.is_requested())?;
+    let samples = accumulator.finish(&cancelled)?;
     if cancel.is_requested() {
         return Err(RecordingError::Cancelled);
     }

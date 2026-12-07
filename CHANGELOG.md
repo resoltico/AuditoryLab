@@ -2,9 +2,10 @@
 
 ## [Unreleased]
 
-- Re-analyze affected recordings. Versions since 0.12.0 could report false pulsing, including Gamma, when steady tone pairs were folded into the measured rate range.
+- Re-analyze recordings with unexpected pulsing. Analysis since v0.11.0 could report false rates, including Gamma, for steady tone pairs at standard sample rates.
+- Recording analysis preserves modulation near the 100 Hz carrier split when an unrelated tone is near Nyquist. Use `--format json-with-coverage` for per-band window counts.
+- Cancelling recording analysis can now stop between inverse transforms, including during high-rate recordings.
 - `analyze --start` and `--seconds` now require a value when supplied. Omit an option to use its default.
-
 - The README quick install leaves no installer script after success. Windows reports the temporary script path on installer failure so you can retry. [Install guide](docs/INSTALL.md#install)
 - On Windows, the installer warns when a different executable wins on PATH and gives the full path to the installed copy. [Install guide](docs/INSTALL.md#troubleshooting)
 - URL handling uses a dependency fix for origin calculation. [Advisory](https://rustsec.org/advisories/RUSTSEC-2026-0592.html)

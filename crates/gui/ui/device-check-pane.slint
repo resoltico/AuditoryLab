@@ -18,7 +18,6 @@ export component DeviceCheckPane inherits Rectangle {
     in property <[DeviceTestRow]> tests;
     in property <string> channel-result;
     in property <string> low-tone-result;
-    in property <string> play-reason;
     in property <int> tab-index;
     in property <length> ui-size;
     callback play-test(string);
@@ -78,7 +77,7 @@ export component DeviceCheckPane inherits Rectangle {
                         Button {
                             text: Actions.play-test-tone.label;
                             enabled: Actions.play-test-tone.enabled;
-                            accessible-description: test.label + Terms.caption-dot-separator + root.play-reason;
+                            accessible-description: test.play-description;
                             triggered => { root.play-test(test.key); }
                         }
                     }

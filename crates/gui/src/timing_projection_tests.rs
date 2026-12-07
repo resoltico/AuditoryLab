@@ -17,13 +17,28 @@ fn labels(ui: &MainWindow) -> Vec<String> {
     let mut labels = Vec::new();
     let inner = WindowInner::from_pub(ui.window());
     let _ = inner.window_item_rc().unwrap().visit_descendants(|item| {
-        if let Some(label) = item.accessible_string_property(AccessibleStringProperty::Label) {
+        if item.is_visible()
+            && item.is_accessible()
+            && let Some(label) = item.accessible_string_property(AccessibleStringProperty::Label)
+        {
             labels.push(label.to_string());
         }
         ControlFlow::<()>::Continue(())
     });
     labels
 }
+fn assert_pattern_name(ui: &MainWindow, image: &str, caption: &str) {
+    let labels = labels(ui);
+    assert_eq!(
+        labels
+            .iter()
+            .filter(|label| label.as_str() == image)
+            .count(),
+        1
+    );
+    assert!(!labels.iter().any(|label| label.as_str() == caption));
+}
+
 #[test]
 fn binaural_shared_gain_reaches_library_workbench_and_accessible_pattern_captions() {
     assert_pair_projection(PairKind::Binaural);
@@ -91,10 +106,7 @@ fn assert_pair_projection(kind: PairKind) {
     );
     assert!(!row.label.contains("steady"));
     let image = format!("{} calculated pattern", row.label);
-    assert!(
-        labels(ui).contains(&image),
-        "Library pattern image must expose shared scope"
-    );
+    assert_pattern_name(ui, &image, row.label.as_str());
     h.adapter
         .command(|workspace| workspace.apply(Command::Editor(EditorCommand::CopySelected)))
         .unwrap()
@@ -103,10 +115,7 @@ fn assert_pair_projection(kind: PairKind) {
     let rows = ui.get_model_lanes();
     assert_eq!(rows.row_count(), 1);
     assert_eq!(rows.row_data(0).unwrap().label, row.label);
-    assert!(
-        labels(ui).contains(&image),
-        "Workbench pattern image must expose shared scope"
-    );
+    assert_pattern_name(ui, &image, row.label.as_str());
     let actual = h
         .adapter
         .inspect(|workspace| workspace.editor().draft().components()[0].form);

@@ -18,6 +18,7 @@ copyright = "Copyright © 2026 Ervins Strauhmanis"
 
 [workspace.dependencies]
 realfft = { version = "=3.5.1", default-features = false }
+rustfft = "=6.4.1"
 symphonia = { version = "=0.6.1", default-features = false, features = ["wav", "aiff", "flac", "mp3", "aac", "isomp4", "ogg", "vorbis", "mkv", "pcm", "alac", "caf"] }
 auditorylab-presentation = { path = "crates/presentation" }
 same-file = "1"
@@ -113,6 +114,8 @@ overflow-checks = true
 # Selected by .cargo/mutants.toml: every mutant is built once and discarded.
 [profile.mutants]
 inherits = "test"
+# Each shard runs the full core suite, including the high-rate FFT fixtures.
+opt-level = 2
 debug = false
 
 

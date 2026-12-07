@@ -90,6 +90,8 @@ fn monitor_drawer_and_focused_window_layout() {
     slint::platform::update_timers_and_animations();
     assert!(ui.get_drawer_fits());
     ui.set_scale_label("≈0.0316228".into());
+    ui.set_left_axis_label("Left samples, common symmetric scale ±≈0.0316228".into());
+    ui.set_right_axis_label("Right samples, common symmetric scale ±≈0.0316228".into());
     ui.set_waveform_caption(
         "Preview · not playing · Untitled sound · 40.00 ms · Fit ±≈0.0316228".into(),
     );
