@@ -489,9 +489,13 @@ jobs:
           - source: render/synthesis
             shard: 11/12
           - source: render/live
-            shard: 0/2
+            shard: 0/4
           - source: render/live
-            shard: 1/2
+            shard: 1/4
+          - source: render/live
+            shard: 2/4
+          - source: render/live
+            shard: 3/4
           - source: analysis/timing
             shard: 0/3
           - source: analysis/timing
