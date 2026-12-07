@@ -6605,20 +6605,7 @@ fn recording_analysis_review_screenshots() {
     ui.invoke_analyze_recording("".into(), "".into());
     h.wait_for_files();
     h.settle();
-    for (width, height, size, name) in [(1280, 900, 13.0, "wide"), (680, 600, 26.0, "compact")] {
-        ui.set_ui_size(size);
-        ui.window()
-            .set_size(slint::PhysicalSize::new(width, height));
-        h.settle();
-        for (label, section) in [
-            ("Tones", "tones"),
-            ("Low tones", "low-tones"),
-            ("Limits", "limits"),
-        ] {
-            reveal_scrolled_control(&h, label, "Recording content");
-            save_desktop_review_frame(ui, &destination, &format!("{name}-{section}"));
-        }
-    }
+    capture_recording_review_sections(&h, &destination);
 
     let stereo = destination.join("low-tone-stereo.wav");
     let mono = destination.join("mono-silence.wav");
@@ -6665,6 +6652,24 @@ fn recording_analysis_review_screenshots() {
 
     let _ = recording_report_tests::coincident_spectrum(&h, &destination.join("coincident.wav"));
     save_desktop_review_frame(ui, &destination, "wide-coincident");
+}
+
+fn capture_recording_review_sections(h: &Harness, destination: &std::path::Path) {
+    let ui = h.ui();
+    for (width, height, size, name) in [(1280, 900, 13.0, "wide"), (680, 600, 26.0, "compact")] {
+        ui.set_ui_size(size);
+        ui.window()
+            .set_size(slint::PhysicalSize::new(width, height));
+        h.settle();
+        for (label, section) in [
+            ("Tones", "tones"),
+            ("Low tones", "low-tones"),
+            ("Limits", "limits"),
+        ] {
+            reveal_scrolled_control(h, label, "Recording content");
+            save_desktop_review_frame(ui, destination, &format!("{name}-{section}"));
+        }
+    }
 }
 
 #[test]
