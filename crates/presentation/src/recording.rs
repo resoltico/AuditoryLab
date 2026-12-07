@@ -624,7 +624,7 @@ fn analysis_limits(a: &auditorylab_core::measurement::SampleAnalysis) -> String 
         Peaks at or below {peak_floor:.0} dB relative to the strongest are omitted. \
         Envelope peaks below {contrast:.0} dB of squared mean amplitude are omitted. \
         The analytic envelope excludes DC and FFT window edges. \
-        Whole-band and above-100 Hz envelope analysis omits windows with a strong peak too close to the recording’s Nyquist frequency. \
+        Envelope analysis can restrict a carrier band or omit a window when a strong tone is too close to the recording’s Nyquist frequency or the 100 Hz carrier split. \
         Only the selected window is measured; later corruption may not be found. \
         This describes the sound, not measured brain activity.",
         minimum = a.minimum_resolved_envelope_hz,

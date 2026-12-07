@@ -173,31 +173,33 @@ Run the same install command again. The installer resolves latest once to a stab
 A failed download, checksum or candidate test happens before replacing the active
 program. An update requires intact verified ownership metadata and every remaining owned file to match its receipt. The installer also permits repairing or uninstalling an intact receipt whose managed executable is absent; a replacement or changed file is refused.
 
-Select a release explicitly, for example:
+To choose a release explicitly, replace `X.Y.Z` in the relevant example with a [published stable version](https://github.com/resoltico/AuditoryLab/releases), without the leading `v`. Use the same version for the installer and CLI archive.
 
 ```sh
-curl --proto '=https' --proto-redir '=https' -fsSL -o install-auditorylab.sh https://github.com/resoltico/AuditoryLab/releases/download/v0.14.0/install.sh &&
+version=X.Y.Z
+curl --proto '=https' --proto-redir '=https' -fsSL -o install-auditorylab.sh "https://github.com/resoltico/AuditoryLab/releases/download/v${version}/install.sh" &&
   less ./install-auditorylab.sh &&
-  sh ./install-auditorylab.sh --version 0.14.0
+  sh ./install-auditorylab.sh --version "$version"
 ```
 
 ```powershell
+$version = 'X.Y.Z'
 & {
     $ErrorActionPreference = 'Stop'
     $installer = Join-Path $HOME 'install-auditorylab.ps1'
-    Invoke-WebRequest -UseBasicParsing -Uri https://github.com/resoltico/AuditoryLab/releases/download/v0.14.0/install.ps1 -OutFile $installer
+    Invoke-WebRequest -UseBasicParsing -Uri "https://github.com/resoltico/AuditoryLab/releases/download/v${version}/install.ps1" -OutFile $installer
     Get-Content -LiteralPath $installer
 }
 ```
 
-After you review the downloaded Windows script, run it with the same version.
+After you review the downloaded Windows script, run it in the same PowerShell session.
 
 ```powershell
-powershell -NoProfile -ExecutionPolicy ByPass -File (Join-Path $HOME 'install-auditorylab.ps1') -Version 0.14.0
+powershell -NoProfile -ExecutionPolicy ByPass -File (Join-Path $HOME 'install-auditorylab.ps1') -Version $version
 if ($LASTEXITCODE -ne 0) { throw "Installer failed ($LASTEXITCODE)." }
 ```
 
-These examples pin both installer and payload to 0.14.0. Substitute the same chosen stable release in both places. If instead you use `AUDITORYLAB_VERSION`, that environment pin remains set in the session; clear it to return to latest:
+If you use `AUDITORYLAB_VERSION` instead of a command-line version option, that environment pin remains set in the session; clear it to return to latest:
 
 ```sh
 unset AUDITORYLAB_VERSION

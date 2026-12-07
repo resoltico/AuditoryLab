@@ -8,6 +8,15 @@ The `auditorylab` CLI and `auditorylab-gui` desktop share a persistent User Libr
 
 Auditory Lab is for exploring and making sounds described in research. It is not a medical device and is not intended to diagnose, treat, cure or prevent any disease or condition. Each built-in recipe reports what its study found for that study's population and cites the publication; those researchers and publishers are not affiliated with Auditory Lab and do not endorse it. See [research attribution](docs/catalog.md#research-attribution).
 
+## Compare audio workflows
+
+| Tool | Workflow |
+| --- | --- |
+| Auditory Lab | Measure pitches and pulsing in local recordings, or create tones, pulses and explicit pairs using the desktop Workbench or portable TOML. [Recording](docs/cli.md#analyze-a-recording) and [recipe guides](docs/recipes.md) |
+| Audacity | Generate tones and plot the frequency spectrum of selected audio in an editor. [Tone generator](https://manual.audacityteam.org/man/tone.html) · [Plot Spectrum](https://manual.audacityteam.org/man/plot_spectrum.html) |
+| Gnaural | Create schedules of binaural beats with a graphical timeline editor, and mix in audio-file voices. [Gnaural help](https://gnaural.sourceforge.net/help/) |
+| Sonic Visualiser | Explore recordings with waveforms and spectrograms, add annotations, and extract features with plugins. [Sonic Visualiser features](https://sonicvisualiser.org/features.html) |
+
 ## Listening safely
 
 Set the device volume low before pressing Play, then raise it gradually. Digital dBFS values describe samples; device volume, headphones and speakers determine the listening level. Use headphones for binaural pairs so each ear receives its intended tone.
@@ -62,7 +71,7 @@ Compare the archive with its entry in `SHA256SUMS` before extracting: use `shasu
 
 ## Analyze a recording or check your output
 
-**Recordings** in the desktop and `auditorylab analyze FILE` measure local audio: detected pitches, left/right differences, loudness variation, low-frequency energy and stereo levels. Analysis opens no audio device. Use mono or stereo audio with at least two seconds in the selected window; reports state which slow rates remain unresolved. See the [CLI recording guide](docs/cli.md#analyze-a-recording) and [supported formats and measurement limits](docs/formats.md#recording-measurements).
+**Recordings** in the desktop and `auditorylab analyze FILE` measure local audio: detected pitches, left/right differences, loudness variation, low-frequency energy and stereo levels. Analysis opens no audio device. Use mono or stereo audio with at least two seconds in the selected window; the report shows the lowest resolved envelope rate and flags any narrowed or unresolved analysis windows. See the [CLI recording guide](docs/cli.md#analyze-a-recording) and [supported formats and measurement limits](docs/formats.md#recording-measurements).
 
 The desktop **Device check** and `auditorylab device-check` play left, right and low test tones and explain your answers: whether channels reach separate ears and how low your output reaches. See the [desktop](docs/desktop.md#check-your-device) and [CLI](docs/cli.md#check-your-output-device) guides.
 

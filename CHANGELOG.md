@@ -2,14 +2,18 @@
 
 ## [Unreleased]
 
+## [0.15.0] - 2026-12-07
+
+- `analyze --start` and `--seconds` require values when supplied. Omit an option to use its default.
 - Re-analyze recordings with unexpected pulsing. Analysis since v0.11.0 could report false rates, including Gamma, for steady tone pairs at standard sample rates.
-- Recording analysis preserves modulation near the 100 Hz carrier split when an unrelated tone is near Nyquist. Use `--format json-with-coverage` for per-band window counts.
+- Recording analysis suppresses additional false reports near source Nyquist and the 100 Hz carrier split, while retaining resolvable modulation on separated carriers.
+- `analyze --format json-with-coverage` adds per-band window counts. Ordinary JSON keeps its field set. `complete` means the job finished, even when some windows are unresolved.
+- Recording reports identify narrowed or unresolved carrier-band coverage. Sustained recordings can take longer to analyze, especially at high sample rates.
 - Cancelling recording analysis can now stop between inverse transforms, including during high-rate recordings.
-- `analyze --start` and `--seconds` now require a value when supplied. Omit an option to use its default.
 - The README quick install leaves no installer script after success. Windows reports the temporary script path on installer failure so you can retry. [Install guide](docs/INSTALL.md#install)
 - On Windows, the installer warns when a different executable wins on PATH and gives the full path to the installed copy. [Install guide](docs/INSTALL.md#troubleshooting)
 - URL handling uses a dependency fix for origin calculation. [Advisory](https://rustsec.org/advisories/RUSTSEC-2026-0592.html)
-- ZIP packaging picks up dependency fixes, and the updated cargo-deny continues to check transitive dependencies for advisories.
+- ZIP packaging picks up dependency fixes. The pinned Rust compiler and cargo-deny include upstream fixes.
 - Desktop recording analysis shows each low-tone result once, with outlined empty bars and separate listener-specific interpretation.
 - The desktop Recordings view gives one opening prompt when no recording is open.
 - Recording reports label the mono spectrum and distinguish undefined energy shares from zero. Level summaries omit stereo comparisons for mono and remove units from undefined values.
