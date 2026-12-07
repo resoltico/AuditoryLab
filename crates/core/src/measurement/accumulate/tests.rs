@@ -119,6 +119,438 @@ fn steady_tone_pairs_do_not_alias_into_pulsing() {
 }
 
 #[test]
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "test signals intentionally quantized to decoder f32 samples"
+)]
+fn forming_analytic_magnitude_does_not_alias_steady_tone_differences() {
+    // At 8 kHz the ninth 900 Hz harmonic used to fold to 100 Hz.
+    // The standard-rate cases folded the third harmonic to 39 Hz.
+    for (rate, high, gain, phase) in [
+        (8_000, 1900.0, 1.0, 0.0),
+        (16_000, 1900.0, 1.0, 0.0),
+        (44_100, 15_713.0, 1.0, 0.0),
+        (48_000, 16_987.0, 1.0, 0.7),
+        (48_000, 16_987.0, 0.5, 0.0),
+        (88_200, 16_987.0, 1.0, 0.0),
+        (96_000, 32_987.0, 1.0, 0.0),
+    ] {
+        let frames = rate * 3;
+        let mut measurement = Measurement::new(rate, 1, u64::from(frames)).unwrap();
+        for frame in 0..frames {
+            let time = f64::from(frame) / f64::from(rate);
+            let pair = sine(1000.0, time)
+                + 0.1 * gain * (std::f64::consts::TAU * high * time + phase).sin();
+            measurement.push(&[pair as f32]).unwrap();
+        }
+        let findings = measurement.finish(&|| false).unwrap();
+        assert!(
+            findings.pulsing.is_empty(),
+            "{rate} Hz, 1000 + {high} Hz: {:?}",
+            findings.pulsing
+        );
+    }
+}
+
+#[test]
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "fixture models decoder f32 samples"
+)]
+fn amplitude_interpolation_rejects_high_order_folds() {
+    // At 16 samples per bandwidth period the 17th harmonic of the
+    // rectified carrier difference folds to 38.0859375 Hz.
+    let rate = 48_000;
+    let frames = 131_072_u32;
+    let bin_hz = f64::from(rate) / f64::from(frames);
+    let mut measurement = Measurement::new(rate, 1, u64::from(frames)).unwrap();
+    for frame in 0..frames {
+        let t = f64::from(frame) / f64::from(rate);
+        let sample = 2.0 * (sine(2731.0 * bin_hz, t) + sine(10_435.0 * bin_hz, t));
+        measurement.push(&[sample as f32]).unwrap();
+    }
+    let findings = measurement.finish(&|| false).unwrap();
+    assert!(findings.pulsing.is_empty(), "{:?}", findings.pulsing);
+}
+
+#[test]
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "test signals intentionally quantized to decoder f32 samples"
+)]
+fn real_am_remains_visible_with_or_without_a_steady_tone_pair() {
+    for (rate, high, hz, depth) in [
+        (48_000, 0.0, 40.0, 0.002),
+        (44_100, 0.0, 100.0, 0.002),
+        (48_000, 16_987.0, 39.0, 0.05),
+    ] {
+        let frames = rate * 3;
+        let mut measurement = Measurement::new(rate, 1, u64::from(frames)).unwrap();
+        for frame in 0..frames {
+            let time = f64::from(frame) / f64::from(rate);
+            let signal = (sine(1000.0, time) + sine(high, time))
+                * (1.0 + depth * (std::f64::consts::TAU * hz * time).cos());
+            measurement.push(&[signal as f32]).unwrap();
+        }
+        let findings = measurement.finish(&|| false).unwrap();
+        assert!(has_rate(&findings, hz, true), "{:?}", findings.pulsing);
+    }
+}
+
+#[test]
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "test signal is decoded as f32"
+)]
+fn nyquist_edge_taper_excludes_false_modulation_and_preserves_a_real_rate() {
+    for rate in [48_000, 96_000] {
+        for (gap, seconds, depth) in [
+            (0.65, 4, 0.0),
+            (0.75, 4, 0.0),
+            (0.85, 4, 0.0),
+            (1.0, 4, 0.0),
+            (1.15, 4, 0.0),
+            (1.25, 4, 0.0),
+            (1.5, 4, 0.0),
+            (10.0, 4, 0.0),
+            (0.75, 8, 0.0),
+            (0.85, 8, 0.0),
+            (1.0, 8, 0.0),
+            (2.0, 4, 0.002),
+            (2.0, 4, 0.4),
+        ] {
+            for phase in [0.0, 0.7, 1.5] {
+                let carrier = f64::from(rate) / 2.0 - gap;
+                let frames = rate * seconds;
+                let mut measurement = Measurement::new(rate, 1, u64::from(frames)).unwrap();
+                for frame in 0..frames {
+                    let time = f64::from(frame) / f64::from(rate);
+                    let angle = std::f64::consts::TAU * carrier * time + phase;
+                    let sample = 0.4
+                        * angle.sin()
+                        * (1.0 + depth * (std::f64::consts::TAU * 1.4 * time).cos());
+                    measurement.push(&[sample as f32]).unwrap();
+                }
+                let findings = measurement.finish(&|| false).unwrap();
+                if depth == 0.0 {
+                    assert!(
+                        findings.pulsing.is_empty(),
+                        "{rate}/{gap}/{seconds}/{phase}: {:?}",
+                        findings.pulsing
+                    );
+                } else {
+                    assert!(
+                        has_rate(&findings, 1.4, true),
+                        "{rate}/{phase}/{depth}: {:?}",
+                        findings.pulsing
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "test signal is decoded as f32"
+)]
+fn unresolved_nyquist_window_still_contributes_low_band_modulation() {
+    let rate = 48_000;
+    let frames = rate * 4;
+    let mut measurement = Measurement::new(rate, 1, u64::from(frames)).unwrap();
+    for frame in 0..frames {
+        let t = f64::from(frame) / f64::from(rate);
+        let low = sine(55.0, t) * (1.0 + 0.4 * (std::f64::consts::TAU * 7.0 * t).cos());
+        let near_nyquist = 4.0 * sine(23_999.25, t);
+        measurement.push(&[(low + near_nyquist) as f32]).unwrap();
+    }
+    let findings = measurement.finish(&|| false).unwrap();
+    assert!(
+        findings
+            .pulsing
+            .iter()
+            .any(|p| p.envelope_band == EnvelopeBand::Below100
+                && (p.hz - 7.0).abs() < findings.envelope_resolution_hz)
+    );
+    assert!(has_rate(&findings, 7.0, true), "{:?}", findings.pulsing);
+    assert!(findings.envelope_coverage[0][0].narrowed > 0);
+    assert!(findings.envelope_coverage[0][2].unresolved > 0);
+}
+
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "test signals model the decoder's f32 output"
+)]
+fn split_band_signal(rate: u32, seconds: u32, signal: impl Fn(f64) -> [f64; 2]) -> SampleAnalysis {
+    let frames = rate * seconds;
+    let mut measurement = Measurement::new(rate, 2, u64::from(frames)).unwrap();
+    for frame in 0..frames {
+        let t = f64::from(frame) / f64::from(rate);
+        measurement.push(&signal(t).map(|x| x as f32)).unwrap();
+    }
+    measurement.finish(&|| false).unwrap()
+}
+
+#[test]
+fn the_stronger_nyquist_tone_does_not_hide_unresolved_edge_energy() {
+    for rate in [48_000, 96_000] {
+        let near_carrier = f64::from(rate) / 2.0 - 1.5;
+        let signal = |carrier: f64, t: f64| 4.0 * sine(carrier, t) + 1.5 * sine(carrier + 0.75, t);
+        let short = split_band_signal(rate, 4, |t| [signal(near_carrier, t), signal(3000.0, t)]);
+        assert!(short.pulsing.is_empty(), "{rate}: {:?}", short.pulsing);
+        for index in [0, 2] {
+            let near = short.envelope_coverage[0][index];
+            assert_eq!(near.unresolved, near.windows);
+            assert_eq!(short.envelope_coverage[1][index].unresolved, 0);
+        }
+
+        let long = split_band_signal(rate, 8, |t| [signal(near_carrier, t), signal(3000.0, t)]);
+        for channel in [0, 1] {
+            for band in [EnvelopeBand::Whole, EnvelopeBand::Above100] {
+                for hz in [0.75, 1.5] {
+                    assert!(
+                        long.pulsing.iter().any(|p| p.channel == channel
+                            && p.envelope_band == band
+                            && (p.hz - hz).abs() < 0.03),
+                        "{rate}/{channel}/{band:?}/{hz}: {:?}",
+                        long.pulsing
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "fixture models decoder f32 samples"
+)]
+fn short_broadband_at_nyquist_retains_real_am() {
+    for rate in [8_000, 16_000] {
+        for seed in 9987..=9990_u32 {
+            let frames = 2 * rate;
+            let mut measure = Measurement::new(rate, 2, u64::from(frames)).unwrap();
+            let mut noise = [seed, seed ^ 0x9e37_79b9];
+            for frame in 0..frames {
+                let t = f64::from(frame) / f64::from(rate);
+                let am = 1.0 + 0.35 * (std::f64::consts::TAU * 40.0 * t).sin();
+                let samples = noise.each_mut().map(|seed| {
+                    *seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                    (am * (0.56 * f64::from(*seed) / f64::from(u32::MAX) - 0.28)) as f32
+                });
+                measure.push(&samples).unwrap();
+            }
+            let a = measure.finish(&|| false).unwrap();
+            for channel in [0, 1] {
+                for (band, index) in [(EnvelopeBand::Whole, 0), (EnvelopeBand::Above100, 2)] {
+                    let coverage = a.envelope_coverage[channel][index];
+                    assert!(
+                        coverage.windows > 0 && coverage.unresolved == 0 && coverage.narrowed == 0
+                    );
+                    assert!(
+                        a.pulsing.iter().any(|p| p.channel == channel
+                            && p.envelope_band == band
+                            && (p.hz - 40.0).abs() < 1.0),
+                        "{rate}/{seed}/{channel}/{band:?}: {:?}",
+                        a.pulsing
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn the_quiet_nyquist_shoulder_does_not_make_a_retained_window_reliable() {
+    for rate in [48_000, 96_000] {
+        let near_carrier = f64::from(rate) / 2.0 - 1.6;
+        let signal = |carrier: f64, t: f64| {
+            4.0 * sine(carrier, t)
+                + 0.06 * (std::f64::consts::TAU * (carrier + 0.55) * t + 0.7).sin()
+        };
+        let short = split_band_signal(rate, 4, |t| [signal(near_carrier, t), signal(3000.0, t)]);
+        assert!(short.pulsing.is_empty(), "{rate}: {:?}", short.pulsing);
+        for index in [0, 2] {
+            let edge = short.envelope_coverage[0][index];
+            assert_eq!(edge.unresolved, edge.windows);
+            assert_eq!(short.envelope_coverage[1][index].unresolved, 0);
+        }
+        let long = split_band_signal(rate, 8, |t| [signal(near_carrier, t), signal(3000.0, t)]);
+        for channel in [0, 1] {
+            assert!(
+                long.pulsing.iter().any(|p| p.channel == channel
+                    && p.envelope_band == EnvelopeBand::Whole
+                    && (p.hz - 0.55).abs() < 0.03),
+                "{rate}/{channel}: {:?}",
+                long.pulsing
+            );
+        }
+    }
+}
+
+#[test]
+fn distributed_nyquist_overlap_does_not_create_short_window_rates() {
+    for rate in [48_000, 96_000] {
+        let edge = f64::from(rate) / 2.0 - 1.65;
+        for difference in [0.45, 0.60] {
+            let pair = |carrier, t| {
+                4.0 * sine(carrier, t)
+                    + 0.12 * (std::f64::consts::TAU * (carrier + difference) * t + 0.7).sin()
+            };
+            let signal = |t| [pair(edge, t), pair(3000.0, t)];
+            let short = split_band_signal(rate, 4, signal);
+            assert!(
+                short.pulsing.is_empty(),
+                "{rate}/{difference}: {:?}",
+                short.pulsing
+            );
+            for index in [0, 2] {
+                assert_eq!(short.envelope_coverage[0][index].unresolved, 2);
+                assert_eq!(short.envelope_coverage[1][index].unresolved, 0);
+            }
+
+            let long = split_band_signal(rate, 8, signal);
+            for channel in [0, 1] {
+                for (band, index) in [(EnvelopeBand::Whole, 0), (EnvelopeBand::Above100, 2)] {
+                    let mut rates = long
+                        .pulsing
+                        .iter()
+                        .filter(|p| p.channel == channel && p.envelope_band == band);
+                    assert_eq!(long.envelope_coverage[channel][index].unresolved, 0);
+                    if difference < 0.5 {
+                        assert_eq!(rates.count(), 0, "{rate}/{channel}/{band:?}");
+                    } else {
+                        assert!(
+                            rates.any(|p| (p.hz - difference).abs() < 0.03),
+                            "{rate}/{channel}/{band:?}: {:?}",
+                            long.pulsing
+                        );
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn split_preserves_am_whose_hann_lobes_are_contained() {
+    // All nonzero bins of the periodic Hann lobes, including those
+    // of the AM sidebands, stay on the carrier's side of the split.
+    let resolution = 48_000.0 / 131_072.0;
+    let hz = 8.0 * resolution;
+    let lower = |t| sine(262.0 * resolution, t);
+    let upper = |t| sine(283.0 * resolution, t);
+    let findings = split_band_signal(48_000, 4, |t| {
+        let am = 1.0 + 0.02 * (std::f64::consts::TAU * hz * t).sin();
+        [am * lower(t), am * upper(t)]
+    });
+    let assert_am = |analysis: &SampleAnalysis, channel, band| {
+        assert!(
+            analysis.pulsing.iter().any(|p| p.channel == channel
+                && p.envelope_band == band
+                && p.cause == PulsingCause::Modulation
+                && (p.hz - hz).abs() < 0.03),
+            "{:?}",
+            analysis.pulsing
+        );
+    };
+    assert_am(&findings, 0, EnvelopeBand::Below100);
+    assert_am(&findings, 1, EnvelopeBand::Above100);
+
+    let together = split_band_signal(48_000, 4, |t| {
+        let am = 1.0 + 0.02 * (std::f64::consts::TAU * hz * t).sin();
+        [am * (lower(t) + upper(t)); 2]
+    });
+    assert_am(&together, 0, EnvelopeBand::Below100);
+    assert_am(&together, 0, EnvelopeBand::Above100);
+    assert!(
+        together.envelope_coverage[0]
+            .iter()
+            .all(|c| c.narrowed == 0 && c.unresolved == 0)
+    );
+}
+
+#[test]
+fn steady_tones_near_the_carrier_split_do_not_create_pulsing() {
+    let mut failures = Vec::new();
+    for (rate, seconds) in [(44_100, 4), (48_000, 4), (96_000, 4), (48_000, 8)] {
+        for hz in [
+            97.5, 98.0, 98.5, 99.0, 99.25, 99.5, 99.75, 100.0, 100.25, 100.5, 101.0, 101.5, 102.0,
+            102.5,
+        ] {
+            let findings = split_band_signal(rate, seconds, |t| {
+                let angle = std::f64::consts::TAU * hz * t;
+                [0.4 * angle.sin(), 0.4 * (angle + 0.7).sin()]
+            });
+            if !findings.pulsing.is_empty() {
+                failures.push(format!("{rate}/{seconds}/{hz}: {:?}", findings.pulsing));
+            }
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+#[test]
+fn resolved_am_stays_in_both_carrier_bands() {
+    for rate in [44_100, 48_000, 96_000] {
+        for depth in [0.002, 0.2] {
+            let findings = split_band_signal(rate, 4, |t| {
+                let am = 1.0 + depth * (std::f64::consts::TAU * 3.0 * t).cos();
+                [am * sine(90.0, t), am * sine(110.0, t)]
+            });
+            for (channel, band) in [(0, EnvelopeBand::Below100), (1, EnvelopeBand::Above100)] {
+                for expected in [EnvelopeBand::Whole, band] {
+                    assert!(
+                        findings.pulsing.iter().any(|p| p.channel == channel
+                            && p.envelope_band == expected
+                            && p.cause == PulsingCause::Modulation
+                            && (p.hz - 3.0).abs() < 0.05),
+                        "{rate}/{depth}/{expected:?}: {:?}",
+                        findings.pulsing
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn a_near_split_carrier_does_not_exclude_am_in_the_other_band() {
+    // At 48 kHz the four-second example uses 131072-point windows.
+    // These bin-centered carriers are inside the guard, but each Hann
+    // main lobe's occupied bins stay on its own side of the split.
+    let resolution = 48_000.0 / 131_072.0;
+    let findings = split_band_signal(48_000, 4, |t| {
+        let am = 1.0 + 0.2 * (std::f64::consts::TAU * 3.0 * t).cos();
+        [
+            4.0 * sine(272.0 * resolution, t) + am * sine(120.0, t),
+            4.0 * sine(275.0 * resolution, t) + am * sine(80.0, t),
+        ]
+    });
+    for (channel, clean, unresolved) in [
+        (0, EnvelopeBand::Above100, EnvelopeBand::Below100),
+        (1, EnvelopeBand::Below100, EnvelopeBand::Above100),
+    ] {
+        assert!(
+            findings.pulsing.iter().any(|p| p.channel == channel
+                && p.envelope_band == clean
+                && p.cause == PulsingCause::Modulation
+                && (p.hz - 3.0).abs() < 0.05),
+            "{:?}",
+            findings.pulsing
+        );
+        assert!(
+            findings
+                .pulsing
+                .iter()
+                .all(|p| p.channel != channel || p.envelope_band != unresolved)
+        );
+    }
+}
+
+#[test]
 fn forty_hertz_beat_remains_reportable() {
     let beat = measure(|t| [sine(1000.0, t) + sine(1040.0, t); 2]);
     assert!(has_rate(&beat, 40.0, false), "{:?}", beat.pulsing);
@@ -484,7 +916,6 @@ fn spectral_floor_excludes_weak_carrier_bands_and_post_dc_residue() {
         (true, 0.00009, true),
     ] {
         let mut audio = Welch::new(n, 1024.0, false);
-        audio.buffer.resize(n, 0.0);
         // Feed hand-specified Fourier bins to exercise carrier admission without
         // confounding spectral leakage from the test waveform.
         if has_dc {
@@ -496,7 +927,7 @@ fn spectral_floor_excludes_weak_carrier_bands_and_post_dc_residue() {
             audio.output[200].re = 1.0;
         }
         let mut bands = EnvelopeBand::ALL.map(|_| Welch::new(64, 1000.0, true));
-        AnalyticEnvelope::new(n).measure(&mut audio, &mut bands);
+        AnalyticEnvelope::new().measure(&mut audio, &mut bands);
         let admitted = bands.map(|band| band.windows > 0);
         let expected = if has_dc {
             [kept, false, kept]

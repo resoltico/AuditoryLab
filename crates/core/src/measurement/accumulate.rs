@@ -9,7 +9,7 @@ use crate::rhythm::Band;
 use realfft::{RealFftPlanner, RealToComplex, num_complex::Complex};
 use std::sync::Arc;
 mod envelope;
-use envelope::{AnalyticEnvelope, ENVELOPE_RATE};
+use envelope::{AnalyticEnvelope, ENVELOPE_RATE, WindowCoverage};
 /// Minimum envelope peak power relative to squared mean amplitude, excluding FFT edge leakage.
 pub const MIN_ENVELOPE_RELATIVE_POWER: f64 = 1e-6;
 
@@ -22,6 +22,7 @@ pub struct Measurement {
     frames: u64,
     spectra: Vec<Welch>,
     envelopes: Vec<Vec<Welch>>,
+    envelope_coverage: Vec<[super::EnvelopeCoverage; 3]>,
     analytic: AnalyticEnvelope,
     energy: Vec<f64>,
     peak: Vec<f64>,
@@ -71,7 +72,8 @@ impl Measurement {
                         .collect()
                 })
                 .collect(),
-            analytic: AnalyticEnvelope::new(n),
+            analytic: AnalyticEnvelope::new(),
+            envelope_coverage: vec![[super::EnvelopeCoverage::default(); 3]; channels],
             energy: vec![0.0; channels],
             peak: vec![0.0; channels],
             sum: vec![0.0; channels],
@@ -95,8 +97,7 @@ impl Measurement {
             self.sum[channel] += x;
             self.peak[channel] = self.peak[channel].max(x.abs());
             if completed_window {
-                self.analytic
-                    .measure(&mut self.spectra[channel], &mut self.envelopes[channel]);
+                self.measure_envelope_window(channel);
             }
         }
         if self.channels == 2 {
@@ -108,6 +109,20 @@ impl Measurement {
         self.frames += 1;
         Ok(())
     }
+    fn measure_envelope_window(&mut self, channel: usize) {
+        let states = self
+            .analytic
+            .measure(&mut self.spectra[channel], &mut self.envelopes[channel]);
+        for (total, state) in self.envelope_coverage[channel].iter_mut().zip(states) {
+            total.windows += 1;
+            match state {
+                WindowCoverage::Full => {}
+                WindowCoverage::Narrowed => total.narrowed += 1,
+                WindowCoverage::Unresolved => total.unresolved += 1,
+            }
+        }
+    }
+
     /// Finish the actual supplied extent after two seconds and a full FFT prefix.
     /// A shorter fitting plan must be selected before feeding a short source.
     /// Cancellation produces no partial findings.
@@ -127,8 +142,7 @@ impl Measurement {
             let tail = self.spectra[channel].since_window > 0;
             self.spectra[channel].finish();
             if tail {
-                self.analytic
-                    .measure(&mut self.spectra[channel], &mut self.envelopes[channel]);
+                self.measure_envelope_window(channel);
             }
         }
         let resolution = self.spectra[0].resolution();
@@ -191,6 +205,7 @@ impl Measurement {
             stereo,
             spectrum,
             minimum_resolved_envelope_hz: self.minimum_envelope_hz(),
+            envelope_coverage: self.envelope_coverage,
             minimum_envelope_relative_power: MIN_ENVELOPE_RELATIVE_POWER,
             limits: vec![
                 super::MeasurementLimit::DigitalSamplesOnly,
@@ -424,6 +439,15 @@ impl Welch {
         for (i, (input, window)) in self.input.iter_mut().zip(&self.window).enumerate() {
             *input = (self.buffer[(i + self.position) % self.window.len()] - mean) * window;
         }
+        self.transform_input();
+        let scale = self.rate * self.window.iter().map(|w| w * w).sum::<f64>();
+        let last = self.psd.len() - 1;
+        for (bin, (sum, value)) in self.psd.iter_mut().zip(&self.output).enumerate() {
+            *sum += value.norm_sqr() * if bin == 0 || bin == last { 1.0 } else { 2.0 } / scale;
+        }
+        self.windows += 1;
+    }
+    fn transform_input(&mut self) {
         // All dimensions come from the same FFT plan, so this cannot be a length failure.
         if self
             .fft
@@ -432,12 +456,6 @@ impl Welch {
         {
             unreachable!("FFT buffers created by their plan");
         }
-        let scale = self.rate * self.window.iter().map(|w| w * w).sum::<f64>();
-        let last = self.psd.len() - 1;
-        for (bin, (sum, value)) in self.psd.iter_mut().zip(&self.output).enumerate() {
-            *sum += value.norm_sqr() * if bin == 0 || bin == last { 1.0 } else { 2.0 } / scale;
-        }
-        self.windows += 1;
     }
     fn finish(&mut self) {
         // Include the last full window when a partial hop remains; no padding or

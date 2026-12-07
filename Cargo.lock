@@ -594,6 +594,7 @@ dependencies = [
  "libm",
  "proptest",
  "realfft",
+ "rustfft",
  "serde",
  "toml",
  "url",

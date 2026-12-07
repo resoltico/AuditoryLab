@@ -502,10 +502,30 @@ fn pulsing_summary(a: &auditorylab_core::measurement::SampleAnalysis) -> Vec<Str
 }
 fn pulsing_findings(a: &auditorylab_core::measurement::SampleAnalysis) -> String {
     use auditorylab_core::measurement::{EnvelopeBand, PulsingCause};
-    if a.pulsing.is_empty() {
-        return "No envelope rates met the detection thresholds.".into();
+    let mut coverage = Vec::new();
+    for (channel, bands) in a.envelope_coverage.iter().enumerate() {
+        let channel = channel_label(channel, a.channels);
+        for (band, counts) in EnvelopeBand::ALL.into_iter().zip(bands) {
+            let range = envelope_band_name(band);
+            let auditorylab_core::measurement::EnvelopeCoverage {
+                windows,
+                narrowed,
+                unresolved,
+            } = *counts;
+            if narrowed > 0 || unresolved > 0 {
+                let message = match Cardinal::english(windows) {
+                    Cardinal::One => format!(
+                        "{channel} · {range} coverage: {windows} window considered, {narrowed} narrowed, {unresolved} unresolved."
+                    ),
+                    Cardinal::Other => format!(
+                        "{channel} · {range} coverage: {windows} windows considered, {narrowed} narrowed, {unresolved} unresolved."
+                    ),
+                };
+                coverage.push(message);
+            }
+        }
     }
-    a.pulsing
+    let mut lines = a.pulsing
         .iter()
         .map(|p| {
             let cause = match p.cause {
@@ -521,11 +541,7 @@ fn pulsing_findings(a: &auditorylab_core::measurement::SampleAnalysis) -> String
                 },
                 PulsingCause::Modulation => "modulation pattern".into(),
             };
-            let range = match p.envelope_band {
-                EnvelopeBand::Whole => "whole band",
-                EnvelopeBand::Below100 => "below 100 Hz",
-                EnvelopeBand::Above100 => "above 100 Hz",
-            };
+            let range = envelope_band_name(p.envelope_band);
             format!(
                 "{} · {} · {:.2} Hz ({}) · {}",
                 channel_label(p.channel, a.channels),
@@ -535,8 +551,32 @@ fn pulsing_findings(a: &auditorylab_core::measurement::SampleAnalysis) -> String
                 cause
             )
         })
-        .collect::<Vec<_>>()
-        .join("\n")
+        .collect::<Vec<_>>();
+    if lines.is_empty() {
+        let any_measurable = a
+            .envelope_coverage
+            .iter()
+            .flatten()
+            .any(|c| c.windows > c.unresolved);
+        lines.push(if coverage.is_empty() {
+            "No envelope rates met the detection thresholds.".into()
+        } else if any_measurable {
+            "No envelope rates met the detection thresholds in the measurable portions.".into()
+        } else {
+            "Envelope estimates were unavailable in all bands.".into()
+        });
+    }
+    lines.extend(coverage);
+    lines.join("\n")
+}
+
+fn envelope_band_name(band: auditorylab_core::measurement::EnvelopeBand) -> &'static str {
+    use auditorylab_core::measurement::EnvelopeBand;
+    match band {
+        EnvelopeBand::Whole => "whole band",
+        EnvelopeBand::Below100 => "below 100 Hz",
+        EnvelopeBand::Above100 => "above 100 Hz",
+    }
 }
 fn low_tone_findings(
     a: &auditorylab_core::measurement::SampleAnalysis,
@@ -584,6 +624,7 @@ fn analysis_limits(a: &auditorylab_core::measurement::SampleAnalysis) -> String 
         Peaks at or below {peak_floor:.0} dB relative to the strongest are omitted. \
         Envelope peaks below {contrast:.0} dB of squared mean amplitude are omitted. \
         The analytic envelope excludes DC and FFT window edges. \
+        Whole-band and above-100 Hz envelope analysis omits windows with a strong peak too close to the recording’s Nyquist frequency. \
         Only the selected window is measured; later corruption may not be found. \
         This describes the sound, not measured brain activity.",
         minimum = a.minimum_resolved_envelope_hz,

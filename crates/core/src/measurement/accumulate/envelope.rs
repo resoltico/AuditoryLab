@@ -1,157 +1,643 @@
 //! Analytic amplitude envelopes on bounded, overlapping FFT windows.
-use super::{
-    Complex, EnvelopeBand, MINIMUM_RELATIVE_SPECTRAL_POWER, RealFftPlanner, Welch, usize_f64,
-};
-use realfft::ComplexToReal;
-use std::sync::Arc;
+use super::{Complex, EnvelopeBand, MINIMUM_RELATIVE_SPECTRAL_POWER, Welch, usize_f64};
+use rustfft::FftPlanner;
+use std::{f64::consts::TAU, ops::Range};
 
-pub(super) struct AnalyticEnvelope {
-    inverse: Arc<dyn ComplexToReal<f64>>,
-    bins: Vec<Complex<f64>>,
-    scratch: Vec<Complex<f64>>,
-    quadrature: Vec<f64>,
-    low: Vec<f64>,
-    low_quadrature: Vec<f64>,
-}
-impl AnalyticEnvelope {
-    pub(super) fn new(n: usize) -> Self {
-        let inverse = RealFftPlanner::new().plan_fft_inverse(n);
-        Self {
-            bins: inverse.make_input_vec(),
-            scratch: inverse.make_scratch_vec(),
-            quadrature: inverse.make_output_vec(),
-            low: inverse.make_output_vec(),
-            low_quadrature: inverse.make_output_vec(),
-            inverse,
-        }
-    }
-    pub(super) fn measure(&mut self, audio: &mut Welch, envelopes: &mut [Welch]) {
-        let n = audio.window.len();
-        // The tone spectrum already apodizes the same ordered samples with a
-        // periodic Hann window. Reuse it to avoid a discontinuous FFT boundary.
-        let reference = spectral_power(&audio.output, EnvelopeBand::Whole, audio.resolution());
-        // Remove the Hann-weighted DC estimate before envelope analysis. The
-        // periodic Hann's only nonzero DFT coefficients are N/2 at DC and −N/4
-        // at ±1. Level/PSD statistics already retain the original DC energy.
-        let dc = 2.0 * audio.output[0].re / usize_f64(n);
-        audio.output[0] = Complex::new(0.0, 0.0);
-        audio.output[1].re += dc * usize_f64(n) / 4.0;
-        let total = spectral_power(&audio.output, EnvelopeBand::Whole, audio.resolution());
-        if total <= reference * MINIMUM_RELATIVE_SPECTRAL_POWER || reference == 0.0 {
-            return;
-        }
-        let low_energy = spectral_power(&audio.output, EnvelopeBand::Below100, audio.resolution());
-        self.transform(&audio.output, audio.resolution(), true, false);
-        inverse(
-            &self.inverse,
-            &mut self.bins,
-            &mut self.quadrature,
-            &mut self.scratch,
-        );
-        self.transform(&audio.output, audio.resolution(), false, true);
-        inverse(
-            &self.inverse,
-            &mut self.bins,
-            &mut self.low,
-            &mut self.scratch,
-        );
-        self.transform(&audio.output, audio.resolution(), true, true);
-        inverse(
-            &self.inverse,
-            &mut self.bins,
-            &mut self.low_quadrature,
-            &mut self.scratch,
-        );
-        let energy = [total, low_energy, (total - low_energy).max(0.0)];
-        for ((index, envelope), band) in envelopes.iter_mut().enumerate().zip(EnvelopeBand::ALL) {
-            // Do not interpret filter leakage or numerical noise as a separate band.
-            if energy[index] <= reference * MINIMUM_RELATIVE_SPECTRAL_POWER {
-                continue;
-            }
-            // Keep the central 75% of each FFT window. The filter uses a
-            // 3 ms halo on either side of each retained envelope sample.
-            decimate(
-                audio.rate_integer(),
-                n / 8..n - n / 8,
-                |i| {
-                    let scale = usize_f64(n) * audio.window[i];
-                    let x = audio.buffer[(i + audio.position) % n] - dc;
-                    let q = self.quadrature[i] / scale;
-                    let low = self.low[i] / scale;
-                    let low_q = self.low_quadrature[i] / scale;
-                    match band {
-                        EnvelopeBand::Whole => x.hypot(q),
-                        EnvelopeBand::Below100 => low.hypot(low_q),
-                        EnvelopeBand::Above100 => (x - low).hypot(q - low_q),
-                    }
-                },
-                |amplitude| {
-                    envelope.push(amplitude);
-                },
-            );
-            envelope.close_segment();
-        }
-    }
-    fn transform(&mut self, source: &[Complex<f64>], resolution: f64, hilbert: bool, low: bool) {
-        let last = source.len() - 1;
-        for (bin, (target, value)) in self.bins.iter_mut().zip(source).enumerate() {
-            *target = if (low && !EnvelopeBand::Below100.includes(usize_f64(bin) * resolution))
-                || (hilbert && (bin == 0 || bin == last))
-            {
-                Complex::new(0.0, 0.0)
-            } else if hilbert {
-                Complex::new(value.im, -value.re)
-            } else {
-                *value
-            };
-        }
-    }
-}
 pub(super) const ENVELOPE_RATE: usize = 1000;
 
-// Sample the envelope at exact millisecond centers with a quintic B-spline
-// low-pass kernel (six convolved 1 ms boxes). Each source sample contributes
-// to just six output centers. Normalizing each center preserves the DC gain
-// even when the number of source samples per millisecond varies.
-fn decimate(
-    rate: usize,
-    retained: std::ops::Range<usize>,
-    mut amplitude: impl FnMut(usize) -> f64,
-    mut emit: impl FnMut(f64),
-) {
-    // When the FFT margin cannot hold a 3 ms halo, the entire retained
-    // duration is under 18 ms and no rate through 100 Hz can be resolved.
-    if retained.start * ENVELOPE_RATE / 3 < rate {
-        return;
+// Keep the interpolated magnitude grid at least 32 times the analytic
+// bandwidth; the old source grid could fold even the third beat harmonic.
+const MAGNITUDE_SAMPLES_PER_BANDWIDTH: usize = 32;
+// Bound the optional B-spline coefficient cache to 768 KiB. The
+// reduced clock makes recurrent integer and fractional phases reusable.
+const MAX_CACHED_WEIGHTS: usize = 16_384;
+// Leave a wide margin to the 0.1% envelope amplitude scale implied by
+// the detection floor. The full band is used if the measured level is too
+// low to bound the omitted contribution by this fraction.
+const MAX_RELATIVE_TAIL_AMPLITUDE: f64 = 0.00003;
+const EDGE_TAIL_SEARCH_RELATIVE_POWER: f64 = 1e-12;
+const NYQUIST_EDGE_BINS: usize = 9;
+const UNRESOLVED_NYQUIST_BINS: usize = 3;
+const MIN_NYQUIST_EDGE_POWER: f64 = 0.0001;
+const NYQUIST_BACKGROUND_BINS: usize = 64;
+const MIN_NYQUIST_EDGE_PROMINENCE: f64 = 16.0;
+const UNRESOLVED_DOMINANT_NYQUIST_BINS: usize = 4;
+// Overlapping lobes can distribute material boundary energy across bins
+// without making any one bin dominate. Use the share of the concentrated
+// edge neighborhood in addition to the peak tests.
+const MIN_NYQUIST_OVERLAP_POWER_SHARE: f64 = 0.045;
+// A nearby component can have material power even when the strongest
+// edge bin is farther in. Do not treat weak sidebands or the skirt of
+// the edge neighborhood's dominant peak as a separate restriction.
+const MIN_CLOSE_NYQUIST_POWER_RATIO: f64 = 0.125;
+
+// A material lobe can be cut at the 100 Hz split or meet its signed
+// image at Nyquist. Search inward for a quiet cut, with a bounded loss
+// of frequency coverage. Three bins cover the Hann lobe and grid offset.
+const CUT_GUARD_BINS: usize = 3;
+const MAX_INWARD_BINS: usize = 32;
+const MAX_CUT_POWER_FRACTION: f64 = 1e-6;
+// Broadly distributed energy near the split is ordinary band content.
+// Look for a concentration on either side as well as material power
+// on both sides before assuming a lobe may have been cut.
+const MIN_SPLIT_CONCENTRATION: f64 = 0.125;
+// A centered Hann lobe has the exact stencil [-0.5, 1, -0.5].
+// The tolerance is for numerical or source quantization residue.
+const CENTERED_LOBE_RESIDUAL_POWER: f64 = 1e-8;
+
+#[derive(Clone, Copy)]
+pub(super) enum WindowCoverage {
+    Full,
+    Narrowed,
+    Unresolved,
+}
+
+#[derive(Clone, Copy)]
+enum Side {
+    Low,
+    High,
+}
+
+pub(super) struct AnalyticEnvelope {
+    planner: FftPlanner<f32>,
+    samples: Vec<Complex<f32>>,
+    scratch: Vec<Complex<f32>>,
+    coefficients: Vec<Complex<f32>>,
+    centers: Vec<[f64; 2]>,
+    weights: Vec<[f64; 6]>,
+    edge_taper: Vec<f64>,
+}
+
+impl AnalyticEnvelope {
+    pub(super) fn new() -> Self {
+        Self {
+            planner: FftPlanner::new(),
+            samples: Vec::new(),
+            scratch: Vec::new(),
+            coefficients: Vec::new(),
+            centers: Vec::new(),
+            weights: Vec::new(),
+            edge_taper: Vec::new(),
+        }
     }
-    let centers = retained.len() * ENVELOPE_RATE / rate;
-    let mut tick = retained.start * ENVELOPE_RATE - 2 * rate;
-    let mut frame = tick.div_ceil(ENVELOPE_RATE);
-    let mut weighted = [0.0; 6];
-    let mut weights = [0.0; 6];
-    let period = usize_f64(rate);
-    for interval in 0..centers + 5 {
-        let next = tick + rate;
-        while frame * ENVELOPE_RATE < next {
-            let phase = usize_f64(frame * ENVELOPE_RATE - tick) / period;
-            let sample = amplitude(frame);
-            for (i, weight) in quintic_weights(phase).into_iter().enumerate() {
-                weighted[i] += weight * sample;
-                weights[i] += weight;
+
+    pub(super) fn measure(
+        &mut self,
+        audio: &mut Welch,
+        envelopes: &mut [Welch],
+    ) -> [WindowCoverage; 3] {
+        let mut coverage = [WindowCoverage::Full; 3];
+        // Reuse the periodic Hann spectrum. Removing its weighted DC estimate
+        // changes only DC and the first bin. Level and PSD retain the DC energy.
+        let mut reference = spectral_power(&audio.output, EnvelopeBand::Whole, audio.resolution());
+        if reference == 0.0 {
+            return coverage;
+        }
+        let dc = audio.output[0].re;
+        audio.output[0] = Complex::default();
+        audio.output[1].re += dc / 2.0;
+        let mut total = spectral_power(&audio.output, EnvelopeBand::Whole, audio.resolution());
+        if total <= reference * MINIMUM_RELATIVE_SPECTRAL_POWER {
+            return coverage;
+        }
+
+        let end = audio.output.len();
+        let (edge, unresolved_edge) = nyquist_policy(&audio.output, total);
+        if edge {
+            reference = self.measure_edge_spectrum(audio);
+            total = spectral_power(&audio.output, EnvelopeBand::Whole, audio.resolution());
+            if total <= reference * MINIMUM_RELATIVE_SPECTRAL_POWER {
+                return coverage;
             }
-            frame += 1;
         }
-        // Starting two intervals before the retained window supplies the
-        // complete support of the first center, 1 ms into that window.
-        if interval >= 5 {
-            emit(weighted[0] / weights[0]);
+        let resolution = audio.resolution();
+        let low_end = (1..end)
+            .find(|bin| !EnvelopeBand::Below100.includes(usize_f64(*bin) * resolution))
+            .unwrap_or(end);
+        let floor = reference * MINIMUM_RELATIVE_SPECTRAL_POWER;
+        let low_power = range_power(&audio.output, 1..low_end);
+        let high_power = (total - low_power).max(0.0);
+        let mut previous = None;
+        for ((envelope, band), state) in envelopes
+            .iter_mut()
+            .zip(EnvelopeBand::ALL)
+            .zip(&mut coverage)
+        {
+            let (nominal, power, opposite_power) = match band {
+                EnvelopeBand::Whole => (1..end, total, 0.0),
+                EnvelopeBand::Below100 => (1..low_end, low_power, high_power),
+                EnvelopeBand::Above100 => (low_end..end, high_power, low_power),
+            };
+            if power <= floor || nominal.is_empty() {
+                continue;
+            }
+            let Some(retained) = resolved_band(
+                &audio.output,
+                nominal.clone(),
+                power,
+                floor,
+                unresolved_edge,
+                band,
+                opposite_power,
+            ) else {
+                *state = WindowCoverage::Unresolved;
+                continue;
+            };
+            let narrowed = retained != nominal;
+            previous = Some(self.measure_band(audio, envelope, retained, edge, previous.as_ref()));
+            if self.centers.is_empty() {
+                *state = WindowCoverage::Unresolved;
+            } else if narrowed {
+                *state = WindowCoverage::Narrowed;
+            }
         }
-        weighted.rotate_left(1);
-        weights.rotate_left(1);
-        weighted[5] = 0.0;
-        weights[5] = 0.0;
-        tick = next;
+        coverage
     }
+
+    fn measure_edge_spectrum(&mut self, audio: &mut Welch) -> f64 {
+        let n = audio.window.len();
+        if self.edge_taper.len() != n {
+            let peak = kaiser_edge(0.5);
+            self.edge_taper = (0..n)
+                .map(|i| kaiser_edge(usize_f64(i) / usize_f64(n)) / peak)
+                .collect();
+        }
+        let samples = audio.buffer[audio.position..]
+            .iter()
+            .chain(&audio.buffer[..audio.position]);
+        let (weighted_sum, power) = samples.clone().zip(&self.edge_taper).fold(
+            (0.0, 0.0),
+            |(sum, power), (sample, taper)| {
+                let weighted = sample * taper;
+                (sum + weighted, power + weighted * weighted)
+            },
+        );
+        let dc = weighted_sum / self.edge_taper.iter().sum::<f64>();
+        for ((target, sample), taper) in audio.input.iter_mut().zip(samples).zip(&self.edge_taper) {
+            *target = (sample - dc) * taper;
+        }
+        audio.transform_input();
+        audio.output[0] = Complex::default();
+        power * usize_f64(n)
+    }
+
+    fn measure_band(
+        &mut self,
+        audio: &Welch,
+        envelope: &mut Welch,
+        band: Range<usize>,
+        edge: bool,
+        previous: Option<&Range<usize>>,
+    ) -> Range<usize> {
+        let (compact, discarded) = compact_band(&audio.output, band.clone());
+        if previous != Some(&compact) {
+            self.interpolate_band(audio, compact.clone(), edge);
+        }
+        let mut used = compact.clone();
+        if discarded > 0.0 && compact != band {
+            let n = audio.window.len();
+            let left_halo = (n / 8).saturating_sub((3 * audio.rate_integer()).div_ceil(1000));
+            let taper = if edge {
+                self.edge_taper[left_halo]
+            } else {
+                audio.window[left_halo]
+            };
+            // Parseval bounds the omitted complex signal's RMS. The
+            // magnitude map is 1-Lipschitz. Allow a factor of two for
+            // restricting the average to the center and normalizing the FIR.
+            let maximum_error = (4.0 * discarded.sqrt() / usize_f64(n)) / taper;
+            let mean = self
+                .centers
+                .iter()
+                .map(|[weighted, weight]| weighted / weight)
+                .sum::<f64>()
+                / usize_f64(self.centers.len());
+            if !maximum_error.is_finite()
+                || mean.is_nan()
+                || maximum_error > MAX_RELATIVE_TAIL_AMPLITUDE * mean
+            {
+                self.interpolate_band(audio, band.clone(), edge);
+                used = band;
+            }
+        }
+        for &[weighted, weight] in &self.centers {
+            envelope.push(weighted / weight);
+        }
+        envelope.close_segment();
+        used
+    }
+
+    fn interpolate_band(&mut self, audio: &Welch, band: Range<usize>, edge: bool) {
+        let n = audio.window.len();
+        let len = band.len().next_power_of_two();
+        let rate = audio.rate_integer();
+        let minimum_grid = (2 * ENVELOPE_RATE * n).div_ceil(rate);
+        let quantum = len.max(8);
+        let interpolated_len = (band.len() * MAGNITUDE_SAMPLES_PER_BANDWIDTH)
+            .max(minimum_grid)
+            .div_ceil(quantum)
+            * quantum;
+        self.centers.clear();
+        let phases = interpolated_len / len;
+        let Some(grid) = EnvelopeGrid::new(
+            rate * interpolated_len,
+            ENVELOPE_RATE * n,
+            interpolated_len / 8..interpolated_len - interpolated_len / 8,
+            phases,
+        ) else {
+            return;
+        };
+        self.weights.clear();
+        if grid.millisecond <= MAX_CACHED_WEIGHTS {
+            self.weights.extend(
+                (0..grid.millisecond)
+                    .map(|tick| quintic_weights(usize_f64(tick) / usize_f64(grid.millisecond))),
+            );
+        }
+        self.centers.resize(grid.centers, [0.0; 2]);
+        let inverse = self.planner.plan_fft_inverse(len);
+        self.samples.resize(len, Complex::default());
+        self.scratch
+            .resize(inverse.get_inplace_scratch_len(), Complex::default());
+        let stride = n / len;
+        let source = &audio.output[band.clone()];
+        // The inverse uses a unit-scale band, so both very quiet and
+        // full-range decoded samples use the same f32 headroom.
+        let peak = peak_power(source).sqrt();
+        self.coefficients.clear();
+        self.coefficients
+            .extend(source.iter().map(|value| narrow(value / peak)));
+        if band.end == n / 2 + 1 {
+            // DC was removed. Nyquist has no negative-frequency counterpart to double.
+            self.coefficients[band.len() - 1] *= 0.5;
+        }
+        let scale = 0.5 * usize_f64(n) / peak;
+        // A frequency shift shared by every component only rotates the
+        // analytic signal. Pack the band at bin zero before the inverse.
+        // Shift its sampling phase in frequency and process one residue class
+        // at a time, as in one large zero-padded inverse without the large buffer.
+        for phase in 0..phases {
+            let angle = TAU * usize_f64(phase) / usize_f64(interpolated_len);
+            let step = Complex::from_polar(1.0, angle);
+            let samples = &mut self.samples[..band.len()];
+            if phase == 0 {
+                samples.copy_from_slice(&self.coefficients);
+            } else {
+                rotate_bins(&self.coefficients, samples, step);
+            }
+            self.samples[band.len()..].fill(Complex::default());
+            inverse.process_with_scratch(&mut self.samples, &mut self.scratch);
+            let offset = phase * n;
+            let fraction = usize_f64(offset % interpolated_len) / usize_f64(interpolated_len);
+            let base = offset / interpolated_len;
+            grid.accumulate_phase(
+                phase,
+                |index| {
+                    let i = index * stride;
+                    let taper = if edge {
+                        let j = i + base;
+                        self.edge_taper[j]
+                            + fraction * (self.edge_taper[j + 1] - self.edge_taper[j])
+                    } else {
+                        let cos = 1.0 - 2.0 * audio.window[i];
+                        let sin = 2.0 * audio.window[(i + n / 4) & (n - 1)] - 1.0;
+                        (1.0 - (cos * step.re - sin * step.im)) * 0.5
+                    };
+                    // The inverse is unnormalized, and interior analytic
+                    // bins have twice the real spectrum's amplitude.
+                    // The normalized coefficients bound the inverse
+                    // and its squared magnitude within f32 range.
+                    f64::from(self.samples[index].norm_sqr().sqrt()) / (scale * taper)
+                },
+                &self.weights,
+                &mut self.centers,
+            );
+        }
+    }
+}
+
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "inverse FFT uses bounded f32 coefficients"
+)]
+fn narrow(value: Complex<f64>) -> Complex<f32> {
+    Complex::new(value.re as f32, value.im as f32)
+}
+
+// Reset the short f32 recurrences from a double-precision phase to keep
+// their rounding error from accumulating across a full spectrum.
+fn rotate_bins(source: &[Complex<f32>], target: &mut [Complex<f32>], step: Complex<f64>) {
+    const BLOCK: usize = 32;
+    let square = step * step;
+    let fourth = square * square;
+    let increment = narrow(fourth);
+    let stride = fourth.powu(8);
+    let mut origin = Complex::new(1.0, 0.0);
+    for (from, to) in source.chunks(BLOCK).zip(target.chunks_mut(BLOCK)) {
+        let mut phases = [
+            origin,
+            origin * step,
+            origin * square,
+            origin * square * step,
+        ]
+        .map(narrow);
+        let (source, source_tail) = from.as_chunks::<4>();
+        let (target, target_tail) = to.as_chunks_mut::<4>();
+        for (from, to) in source.iter().zip(target) {
+            for ((target, coefficient), phase) in to.iter_mut().zip(from).zip(&mut phases) {
+                *target = *coefficient * *phase;
+                *phase *= increment;
+            }
+        }
+        for ((target, coefficient), phase) in target_tail.iter_mut().zip(source_tail).zip(phases) {
+            *target = *coefficient * phase;
+        }
+        origin *= stride;
+    }
+}
+
+fn resolved_band(
+    spectrum: &[Complex<f64>],
+    nominal: Range<usize>,
+    mut power: f64,
+    floor: f64,
+    unresolved_edge: bool,
+    band: EnvelopeBand,
+    opposite_power: f64,
+) -> Option<Range<usize>> {
+    let mut retained = nominal.clone();
+    if unresolved_edge && band != EnvelopeBand::Below100 {
+        (retained, power) = quiet_cut(spectrum, retained, power, floor, Side::High)?;
+    }
+    let split_side = match band {
+        EnvelopeBand::Whole => None,
+        EnvelopeBand::Below100 => Some(Side::High),
+        EnvelopeBand::Above100 => Some(Side::Low),
+    };
+    if let Some(side) = split_side
+        && split_crossing(spectrum, &retained, side, power, opposite_power)
+    {
+        (retained, power) = quiet_cut(spectrum, retained, power, floor, side)?;
+    }
+    // A cut must still be quiet relative to the final power after both ends are resolved.
+    let limit = power * MAX_CUT_POWER_FRACTION;
+    if (retained.start != nominal.start && cut_power(spectrum, retained.start) > limit)
+        || (retained.end != nominal.end && cut_power(spectrum, retained.end) > limit)
+    {
+        return None;
+    }
+    Some(retained)
+}
+
+// A broadband window can have a large bin at the band edge without a
+// concentrated carrier there. Compare against the nearby background
+// before applying the signed-image guard or changing the taper.
+fn nyquist_policy(spectrum: &[Complex<f64>], total: f64) -> (bool, bool) {
+    let end = spectrum.len();
+    let edge_start = end - NYQUIST_EDGE_BINS;
+    let strongest = peak_power(&spectrum[edge_start..]);
+    let background = &spectrum[edge_start - NYQUIST_BACKGROUND_BINS..edge_start];
+    let mean = background.iter().map(Complex::norm_sqr).sum::<f64>() / usize_f64(background.len());
+    let material = total * MIN_NYQUIST_EDGE_POWER;
+    if strongest < material || strongest < mean * MIN_NYQUIST_EDGE_PROMINENCE {
+        return (false, false);
+    }
+
+    let closest = peak_power(&spectrum[end - 1 - UNRESOLVED_NYQUIST_BINS..]);
+    // A peak one bin farther out can overlap and partly cancel a
+    // closer component. Count the extra bin only for dominant power.
+    let dominant_close =
+        peak_power(&spectrum[end - 1 - UNRESOLVED_DOMINANT_NYQUIST_BINS..]) == strongest;
+    let near = end - 1 - UNRESOLVED_NYQUIST_BINS..end;
+    let overlap_power = range_power(spectrum, near);
+    let unresolved = dominant_close
+        || overlap_power
+            >= range_power(spectrum, edge_start..end) * MIN_NYQUIST_OVERLAP_POWER_SHARE
+        || (closest >= material && closest >= strongest * MIN_CLOSE_NYQUIST_POWER_RATIO);
+    (!unresolved, unresolved)
+}
+
+fn peak_power(bins: &[Complex<f64>]) -> f64 {
+    bins.iter().map(Complex::norm_sqr).fold(0.0, f64::max)
+}
+
+fn split_crossing(
+    spectrum: &[Complex<f64>],
+    band: &Range<usize>,
+    side: Side,
+    power: f64,
+    opposite_power: f64,
+) -> bool {
+    let own_near = split_boundary_power(spectrum, band, side);
+    if own_near <= power * MAX_CUT_POWER_FRACTION {
+        return false;
+    }
+    let (other, side) = match side {
+        Side::Low => (1..band.start, Side::High),
+        Side::High => (band.end..spectrum.len(), Side::Low),
+    };
+    let other_near = split_boundary_power(spectrum, &other, side);
+    other_near > power * MAX_CUT_POWER_FRACTION
+        && (own_near >= power * MIN_SPLIT_CONCENTRATION
+            || other_near >= opposite_power * MIN_SPLIT_CONCENTRATION)
+}
+
+fn split_boundary_power(spectrum: &[Complex<f64>], band: &Range<usize>, side: Side) -> f64 {
+    boundary_bins(band, side)
+        .filter(|&bin| {
+            !(bin.saturating_sub(1)..=bin + 1).any(|peak| {
+                if peak <= band.start || peak + 1 >= band.end {
+                    return false;
+                }
+                let half = spectrum[peak] * 0.5;
+                let limit = spectrum[peak].norm_sqr() * CENTERED_LOBE_RESIDUAL_POWER;
+                (spectrum[peak - 1] + half).norm_sqr() <= limit
+                    && (spectrum[peak + 1] + half).norm_sqr() <= limit
+            })
+        })
+        .map(|bin| range_power(spectrum, bin..bin + 1))
+        .sum()
+}
+
+fn range_power(spectrum: &[Complex<f64>], bins: Range<usize>) -> f64 {
+    let last = spectrum.len() - 1;
+    bins.map(|bin| spectrum[bin].norm_sqr() * if bin == 0 || bin == last { 1.0 } else { 2.0 })
+        .sum()
+}
+
+fn boundary_bins(bins: &Range<usize>, side: Side) -> Range<usize> {
+    match side {
+        Side::Low => bins.start..(bins.start + CUT_GUARD_BINS).min(bins.end),
+        Side::High => bins.end.saturating_sub(CUT_GUARD_BINS).max(bins.start)..bins.end,
+    }
+}
+
+fn cut_power(spectrum: &[Complex<f64>], cut: usize) -> f64 {
+    range_power(
+        spectrum,
+        cut.saturating_sub(CUT_GUARD_BINS)..(cut + CUT_GUARD_BINS).min(spectrum.len()),
+    )
+}
+
+fn quiet_cut(
+    spectrum: &[Complex<f64>],
+    mut bins: Range<usize>,
+    mut power: f64,
+    floor: f64,
+    side: Side,
+) -> Option<(Range<usize>, f64)> {
+    for _ in 0..MAX_INWARD_BINS {
+        if bins.is_empty() {
+            break;
+        }
+        let (removed, cut) = match side {
+            Side::Low => {
+                let old = bins.start;
+                bins.start += 1;
+                (old, bins.start)
+            }
+            Side::High => {
+                bins.end -= 1;
+                (bins.end, bins.end)
+            }
+        };
+        power -= range_power(spectrum, removed..removed + 1);
+        if power <= floor {
+            break;
+        }
+        if cut_power(spectrum, cut) <= power * MAX_CUT_POWER_FRACTION {
+            return Some((bins, power));
+        }
+    }
+    None
+}
+
+// Periodic Kaiser taper numerator with beta 8, evaluated by the I0 series.
+fn kaiser_edge(fraction: f64) -> f64 {
+    let x = 2.0 * fraction - 1.0;
+    let argument = 16.0 * (1.0 - x * x);
+    let mut term = 1.0;
+    let mut sum = term;
+    for order in 1..=20 {
+        term *= argument / f64::from(order * order);
+        sum += term;
+    }
+    sum
+}
+
+// Drop only contiguous edge tails with bounded aggregate power.
+// Keep every bin between the two retained edges.
+fn compact_band(source: &[Complex<f64>], mut band: Range<usize>) -> (Range<usize>, f64) {
+    let peak = source[band.clone()]
+        .iter()
+        .map(Complex::norm_sqr)
+        .fold(0.0, f64::max);
+    let budget = peak * EDGE_TAIL_SEARCH_RELATIVE_POWER;
+    let mut discarded = 0.0;
+    while band.len() > 1 {
+        let left = source[band.start].norm_sqr();
+        let right = source[band.end - 1].norm_sqr();
+        if discarded + left.min(right) > budget {
+            break;
+        }
+        if left <= right {
+            discarded += left;
+            band.start += 1;
+        } else {
+            discarded += right;
+            band.end -= 1;
+        }
+    }
+    (band, discarded)
+}
+
+/// Exact clock shared by the interleaved phases of a band. Each phase adds
+/// raw sums and weights so that DC is normalized on the complete grid.
+struct EnvelopeGrid {
+    millisecond: usize,
+    ticks_per_sample: usize,
+    start: usize,
+    phases: usize,
+    centers: usize,
+}
+
+impl EnvelopeGrid {
+    fn new(
+        millisecond: usize,
+        ticks_per_sample: usize,
+        retained: Range<usize>,
+        phases: usize,
+    ) -> Option<Self> {
+        let common = gcd(millisecond, ticks_per_sample);
+        let millisecond = millisecond / common;
+        let ticks_per_sample = ticks_per_sample / common;
+        // Without a 3 ms halo at the FFT margin the retained interval
+        // is under 18 ms, which cannot resolve a rate through 100 Hz.
+        if retained.start * ticks_per_sample / 3 < millisecond {
+            return None;
+        }
+        Some(Self {
+            millisecond,
+            ticks_per_sample,
+            start: retained.start * ticks_per_sample - 2 * millisecond,
+            phases,
+            centers: retained.len() * ticks_per_sample / millisecond,
+        })
+    }
+
+    // The quintic kernel is six convolved 1 ms boxes. Each sample
+    // contributes to exactly those six output centers within its support.
+    fn accumulate_phase(
+        &self,
+        phase: usize,
+        mut amplitude: impl FnMut(usize) -> f64,
+        cached_weights: &[[f64; 6]],
+        centers: &mut [[f64; 2]],
+    ) {
+        let mut start = self.start;
+        let spacing = self.ticks_per_sample * self.phases;
+        let offset = self.ticks_per_sample * phase;
+        let mut index = start.saturating_sub(offset).div_ceil(spacing);
+        let mut tick = offset + index * spacing;
+        let mut weighted = [0.0; 6];
+        let mut weights = [0.0; 6];
+        let millisecond = usize_f64(self.millisecond);
+        for interval in 0..self.centers + 5 {
+            let next = start + self.millisecond;
+            while tick < next {
+                let position = tick - start;
+                let kernel = cached_weights
+                    .get(position)
+                    .copied()
+                    .unwrap_or_else(|| quintic_weights(usize_f64(position) / millisecond));
+                let sample = amplitude(index);
+                for (i, weight) in kernel.into_iter().enumerate() {
+                    weighted[i] += weight * sample;
+                    weights[i] += weight;
+                }
+                index += 1;
+                tick += spacing;
+            }
+            // The first complete support is centered one millisecond into
+            // the retained interval, after the two-millisecond pre-roll.
+            if interval >= 5 {
+                centers[interval - 5][0] += weighted[0];
+                centers[interval - 5][1] += weights[0];
+            }
+            weighted.rotate_left(1);
+            weights.rotate_left(1);
+            weighted[5] = 0.0;
+            weights[5] = 0.0;
+            start = next;
+        }
+    }
+}
+
+fn gcd(mut a: usize, mut b: usize) -> usize {
+    while b != 0 {
+        (a, b) = (b, a % b);
+    }
+    a
 }
 
 // Truncated-power form of the centered quintic B-spline. The common
@@ -182,17 +668,6 @@ fn spectral_power(spectrum: &[Complex<f64>], band: EnvelopeBand, resolution: f64
         .map(|(bin, value)| value.norm_sqr() * if bin == 0 || bin == last { 1.0 } else { 2.0 })
         .sum()
 }
-fn inverse(
-    plan: &Arc<dyn ComplexToReal<f64>>,
-    bins: &mut [Complex<f64>],
-    output: &mut [f64],
-    scratch: &mut [Complex<f64>],
-) {
-    if plan.process_with_scratch(bins, output, scratch).is_err() {
-        unreachable!("inverse FFT buffers created by their plan");
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -204,26 +679,67 @@ mod tests {
         let start = rate / 100;
         let range = start..start + (rate * centers).div_ceil(1000);
         let radians_per_sample = std::f64::consts::TAU * hz / usize_f64(rate);
-        let mut real = Vec::new();
-        let mut imaginary = Vec::new();
-        decimate(
-            rate,
-            range.clone(),
+        let grid = EnvelopeGrid::new(rate, ENVELOPE_RATE, range, 1).unwrap();
+        assert_eq!(grid.centers, centers);
+        let mut real = vec![[0.0; 2]; centers];
+        let mut imaginary = real.clone();
+        grid.accumulate_phase(
+            0,
             |frame| (radians_per_sample * usize_f64(frame)).cos(),
-            |value| real.push(value),
+            &[],
+            &mut real,
         );
-        decimate(
-            rate,
-            range,
+        grid.accumulate_phase(
+            0,
             |frame| (radians_per_sample * usize_f64(frame)).sin(),
-            |value| imaginary.push(value),
+            &[],
+            &mut imaginary,
         );
-        assert_eq!(real.len(), centers);
-        assert_eq!(imaginary.len(), centers);
         real.into_iter()
             .zip(imaginary)
-            .map(|(real, imaginary)| real * real + imaginary * imaginary)
+            .map(|([real, rw], [imaginary, iw])| (real / rw).powi(2) + (imaginary / iw).powi(2))
             .collect()
+    }
+
+    #[test]
+    fn inverse_band_preserves_extreme_amplitudes() {
+        let n = 8192;
+        let bin = 83;
+        let mut audio = super::Welch::new(n, 48_000.0, false);
+        let mut envelope = super::AnalyticEnvelope::new();
+        for amplitude in [1.0e-37, 1.0, 1.0e36] {
+            // Periodic Hann coefficients for a bin-centered cosine.
+            // Squaring the unscaled inverse would underflow or overflow f32.
+            let carrier = amplitude * usize_f64(n) * 0.25;
+            for (index, coefficient) in [(bin - 1, -0.5), (bin, 1.0), (bin + 1, -0.5)] {
+                audio.output[index].re = carrier * coefficient;
+            }
+            envelope.interpolate_band(&audio, bin - 1..bin + 2, false);
+            let max_error = envelope
+                .centers
+                .iter()
+                .map(|[weighted, weight]| (weighted / weight / amplitude - 1.0).abs())
+                .reduce(f64::max)
+                .expect("interpolation produces envelope samples");
+            assert!(max_error < 0.00001, "{amplitude}: {max_error}");
+        }
+    }
+
+    #[test]
+    fn rational_millisecond_cache_preserves_accumulated_samples() {
+        let grid = EnvelopeGrid::new(44_100, 1000, 441..1323, 3).unwrap();
+        assert_eq!((grid.millisecond, grid.ticks_per_sample), (441, 10));
+        let kernel: Vec<_> = (0..grid.millisecond)
+            .map(|tick| quintic_weights(usize_f64(tick) / usize_f64(grid.millisecond)))
+            .collect();
+        let mut cached = vec![[0.0; 2]; grid.centers];
+        let mut calculated = cached.clone();
+        let sample = |i| (usize_f64(i) * 0.19).sin();
+        for phase in 0..3 {
+            grid.accumulate_phase(phase, sample, &kernel, &mut cached);
+            grid.accumulate_phase(phase, sample, &[], &mut calculated);
+        }
+        assert_eq!(cached, calculated);
     }
 
     #[test]

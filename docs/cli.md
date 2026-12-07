@@ -82,6 +82,8 @@ Slow rates need enough data to be resolved. The report's `minimum_resolved_envel
 
 A pitch is not a rhythm. Envelope rates matching two detected tones are labeled consistent with beating; symmetric sidebands are labeled a modulation pattern. These are signal descriptions, not proof of deliberate modulation, playback at the ears or measured brain activity. Quiet pairs may be missed. See the [measurement contract](formats.md#recording-measurements) for thresholds and limits.
 
+Use `--format json-with-coverage` when a script needs the number of source FFT windows narrowed or unresolved in each channel and carrier band. Ordinary `--format json` retains its existing schema-4 field set. [Recording measurements](formats.md#recording-measurements) describes the coverage fields.
+
 ## Root and lifecycle
 
 CLI and desktop share one native per-user library. Each command captures one configured root and precedence source; filesystem/layout checks still run against the state used for each action. An absolute `--library-dir PATH` takes precedence over `AUDITORYLAB_LIBRARY_DIR`, then the native default. Inspect the location before changing it:
