@@ -1,6 +1,6 @@
 //! Analytic amplitude envelopes on bounded, overlapping FFT windows.
 use super::{Complex, EnvelopeBand, MINIMUM_RELATIVE_SPECTRAL_POWER, Welch, usize_f64};
-use rustfft::FftPlanner;
+use rustfft::{Fft, FftPlanner};
 use std::{f64::consts::TAU, ops::Range};
 
 pub(super) const ENVELOPE_RATE: usize = 1000;
@@ -257,8 +257,13 @@ impl AnalyticEnvelope {
         self.centers.resize(grid.centers, [0.0; 2]);
         let inverse = self.planner.plan_fft_inverse(len);
         self.samples.resize(len, Complex::default());
+        let inplace_scratch = inverse.get_inplace_scratch_len();
+        let outofplace_scratch = len + inverse.get_outofplace_scratch_len();
+        // Reuse scratch as the output when doing so fits the existing budget.
+        // This lets the envelope read the inverse without a copy back.
+        let out_of_place = outofplace_scratch <= inplace_scratch;
         self.scratch
-            .resize(inverse.get_inplace_scratch_len(), Complex::default());
+            .resize(inplace_scratch.min(outofplace_scratch), Complex::default());
         let stride = n / len;
         let source = &audio.output[band.clone()];
         // The inverse uses a unit-scale band, so both very quiet and
@@ -286,7 +291,12 @@ impl AnalyticEnvelope {
                 rotate_bins(&self.coefficients, samples, step);
             }
             self.samples[band.len()..].fill(Complex::default());
-            inverse.process_with_scratch(&mut self.samples, &mut self.scratch);
+            let output = inverse_output(
+                inverse.as_ref(),
+                &mut self.samples,
+                &mut self.scratch,
+                out_of_place,
+            );
             let offset = phase * n;
             let fraction = usize_f64(offset % interpolated_len) / usize_f64(interpolated_len);
             let base = offset / interpolated_len;
@@ -307,12 +317,28 @@ impl AnalyticEnvelope {
                     // bins have twice the real spectrum's amplitude.
                     // The normalized coefficients bound the inverse
                     // and its squared magnitude within f32 range.
-                    f64::from(self.samples[index].norm_sqr().sqrt()) / (scale * taper)
+                    f64::from(output[index].norm_sqr().sqrt()) / (scale * taper)
                 },
                 &self.weights,
                 &mut self.centers,
             );
         }
+    }
+}
+
+fn inverse_output<'a>(
+    inverse: &dyn Fft<f32>,
+    samples: &'a mut [Complex<f32>],
+    workspace: &'a mut [Complex<f32>],
+    out_of_place: bool,
+) -> &'a [Complex<f32>] {
+    if out_of_place {
+        let (output, scratch) = workspace.split_at_mut(samples.len());
+        inverse.process_outofplace_with_scratch(samples, output, scratch);
+        output
+    } else {
+        inverse.process_with_scratch(samples, workspace);
+        samples
     }
 }
 
@@ -699,6 +725,42 @@ mod tests {
             .zip(imaginary)
             .map(|([real, rw], [imaginary, iw])| (real / rw).powi(2) + (imaginary / iw).powi(2))
             .collect()
+    }
+
+    #[test]
+    fn inverse_output_matches_the_inplace_fallback() {
+        let mut planner = FftPlanner::new();
+        for len in [32, 64, 256, 4096, 65_536, 524_288] {
+            let inverse = planner.plan_fft_inverse(len);
+            let mut spectrum = vec![Complex::default(); len];
+            spectrum[1] = Complex::new(0.75, -0.5);
+            spectrum[len / 2 - 3] = Complex::new(0.25, 0.125);
+            let mut inplace_input = spectrum.clone();
+            let mut inplace_scratch = vec![Complex::default(); inverse.get_inplace_scratch_len()];
+            let mut outofplace_scratch =
+                vec![Complex::default(); len + inverse.get_outofplace_scratch_len()];
+
+            let expected = inverse_output(
+                inverse.as_ref(),
+                &mut inplace_input,
+                &mut inplace_scratch,
+                false,
+            );
+            let actual = inverse_output(
+                inverse.as_ref(),
+                &mut spectrum,
+                &mut outofplace_scratch,
+                true,
+            );
+            let maximum_delta = actual
+                .iter()
+                .zip(expected)
+                .map(|(a, b)| (a - b).norm())
+                .fold(0.0, f32::max);
+            assert!(maximum_delta < 2.0e-6, "{len}: {maximum_delta}");
+            // Independently check the time-zero inverse against the bin sum.
+            assert!((actual[0] - Complex::new(1.0, -0.375)).norm() < 2.0e-6);
+        }
     }
 
     #[test]
