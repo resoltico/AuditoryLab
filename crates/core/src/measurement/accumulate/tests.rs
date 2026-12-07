@@ -530,6 +530,40 @@ fn steady_carrier_split_and_nyquist_pairs_do_not_create_pulsing() {
 }
 
 #[test]
+fn cancellation_during_an_inverse_prevents_partial_findings() {
+    let rate = 8_000;
+    let frames = 2 * rate;
+    let prefix = Measurement::prefix_frames(u64::from(frames)).unwrap();
+    let mut measurement = Measurement::new(rate, 1, u64::from(frames)).unwrap();
+    for frame in 0..prefix - 1 {
+        measurement
+            .push(&[[0.0, 0.25, 0.0, -0.25][frame % 4]])
+            .unwrap();
+    }
+    let polls = std::cell::Cell::new(0);
+    // Only the fourth poll cancels. The inverse loop must stop immediately
+    // and latch cancellation even after the callback returns false again.
+    let cancel = || {
+        polls.set(polls.get() + 1);
+        polls.get() == 4
+    };
+    assert!(matches!(
+        measurement.push_cancellable(&[0.5], &cancel),
+        Err(MeasurementError::Cancelled)
+    ));
+    assert_eq!(polls.get(), 4);
+    assert_eq!(measurement.envelope_coverage[0][0].windows, 0);
+    assert!(matches!(
+        measurement.push(&[0.5]),
+        Err(MeasurementError::Cancelled)
+    ));
+    assert!(matches!(
+        measurement.finish(&|| false),
+        Err(MeasurementError::Cancelled)
+    ));
+}
+
+#[test]
 fn steady_tones_near_the_carrier_split_do_not_create_pulsing() {
     let mut failures = Vec::new();
     for (rate, seconds) in [(44_100, 4), (48_000, 4), (96_000, 4), (48_000, 8)] {
@@ -984,7 +1018,9 @@ fn spectral_floor_excludes_weak_carrier_bands_and_post_dc_residue() {
             audio.output[200].re = 1.0;
         }
         let mut bands = EnvelopeBand::ALL.map(|_| Welch::new(64, 1000.0, true));
-        AnalyticEnvelope::new().measure(&mut audio, &mut bands);
+        AnalyticEnvelope::new()
+            .measure(&mut audio, &mut bands, &|| false)
+            .unwrap();
         let admitted = bands.map(|band| band.windows > 0);
         let expected = if has_dc {
             [kept, false, kept]

@@ -124,3 +124,30 @@ fn coverage_distinguishes_partial_and_unresolved_measurements() {
     let whole = &a["envelope_coverage"][0];
     assert_eq!(whole["unresolved"], whole["windows"]);
 }
+
+#[test]
+fn complete_means_the_job_finished_with_either_coverage_outcome() {
+    let folder = tempfile::tempdir().unwrap();
+    let path = folder.path().join("steady.wav");
+    for (carrier, unresolved) in [(1_000.0, false), (23_999.25, true)] {
+        wav(&path, 4, |t| 0.4 * (TAU * carrier * t).sin());
+        let ordinary = json(&path, "json");
+        let mut extended = json(&path, "json-with-coverage");
+        assert_eq!(ordinary["complete"], true);
+        let analysis = &mut extended["recording"]["analysis"];
+        assert_eq!(analysis["pulsing"], serde_json::json!([]));
+        let coverage = analysis
+            .as_object_mut()
+            .unwrap()
+            .remove("envelope_coverage")
+            .unwrap();
+        for index in [0, 2] {
+            let row = &coverage[index];
+            let windows = row["windows"].as_u64().unwrap();
+            assert!(windows > 0);
+            assert_eq!(row["unresolved"], if unresolved { windows } else { 0 });
+            assert_eq!(row["narrowed"], 0);
+        }
+        assert_eq!(extended, ordinary);
+    }
+}

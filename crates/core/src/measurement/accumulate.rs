@@ -20,6 +20,7 @@ pub struct Measurement {
     channels: usize,
     expected: u64,
     frames: u64,
+    cancelled: bool,
     spectra: Vec<Welch>,
     envelopes: Vec<Vec<Welch>>,
     envelope_coverage: Vec<[super::EnvelopeCoverage; 3]>,
@@ -61,6 +62,7 @@ impl Measurement {
             channels,
             expected: frames,
             frames: 0,
+            cancelled: false,
             spectra: (0..channels)
                 .map(|_| Welch::new(n, f64::from(rate), false))
                 .collect(),
@@ -84,6 +86,19 @@ impl Measurement {
     }
     /// Feed one frame in channel order. Reject malformed samples before changing state.
     pub fn push(&mut self, frame: &[f32]) -> Result<(), MeasurementError> {
+        self.push_cancellable(frame, &|| false)
+    }
+
+    /// Feed a frame, checking cancellation while measuring completed windows.
+    /// A cancelled measurement cannot accept more frames or produce findings.
+    pub fn push_cancellable(
+        &mut self,
+        frame: &[f32],
+        cancel: &impl Fn() -> bool,
+    ) -> Result<(), MeasurementError> {
+        if self.cancelled {
+            return Err(MeasurementError::Cancelled);
+        }
         if frame.len() != self.channels
             || frame.iter().any(|sample| !sample.is_finite())
             || self.frames >= self.expected
@@ -96,8 +111,9 @@ impl Measurement {
             self.energy[channel] += x * x;
             self.sum[channel] += x;
             self.peak[channel] = self.peak[channel].max(x.abs());
-            if completed_window {
-                self.measure_envelope_window(channel);
+            if completed_window && let Err(error) = self.measure_envelope_window(channel, cancel) {
+                self.cancelled = true;
+                return Err(error);
             }
         }
         if self.channels == 2 {
@@ -109,10 +125,16 @@ impl Measurement {
         self.frames += 1;
         Ok(())
     }
-    fn measure_envelope_window(&mut self, channel: usize) {
-        let states = self
-            .analytic
-            .measure(&mut self.spectra[channel], &mut self.envelopes[channel]);
+    fn measure_envelope_window(
+        &mut self,
+        channel: usize,
+        cancel: &impl Fn() -> bool,
+    ) -> Result<(), MeasurementError> {
+        let states = self.analytic.measure(
+            &mut self.spectra[channel],
+            &mut self.envelopes[channel],
+            cancel,
+        )?;
         for (total, state) in self.envelope_coverage[channel].iter_mut().zip(states) {
             total.windows += 1;
             match state {
@@ -121,6 +143,7 @@ impl Measurement {
                 WindowCoverage::Unresolved => total.unresolved += 1,
             }
         }
+        Ok(())
     }
 
     /// Finish the actual supplied extent after two seconds and a full FFT prefix.
@@ -130,6 +153,9 @@ impl Measurement {
         mut self,
         cancel: &impl Fn() -> bool,
     ) -> Result<SampleAnalysis, MeasurementError> {
+        if self.cancelled {
+            return Err(MeasurementError::Cancelled);
+        }
         if self.frames < u64::from(self.rate) * u64::from(MIN_MEASUREMENT_SECONDS)
             || self.spectra[0].buffer.len() < self.spectra[0].window.len()
         {
@@ -142,7 +168,7 @@ impl Measurement {
             let tail = self.spectra[channel].since_window > 0;
             self.spectra[channel].finish();
             if tail {
-                self.measure_envelope_window(channel);
+                self.measure_envelope_window(channel, cancel)?;
             }
         }
         let resolution = self.spectra[0].resolution();

@@ -48,6 +48,16 @@ fn pure_measurement_cause_survives_the_recording_error_boundary() {
 }
 
 #[test]
+fn core_cancellation_uses_the_recording_cancellation_diagnostic() {
+    use crate::core::diagnostic::Code;
+    let error =
+        super::RecordingError::from(auditorylab_core::measurement::MeasurementError::Cancelled);
+    assert!(matches!(error, super::RecordingError::Cancelled));
+    assert_eq!(error.code(), "recording.cancelled");
+    assert_eq!(error.outcome(), crate::outcome::Outcome::Cancelled);
+}
+
+#[test]
 fn completed_source_extent_rejects_one_frame_overrun_and_overflow() {
     let mut measurement = auditorylab_core::measurement::Measurement::new(1000, 1, 2000).unwrap();
     for _ in 0..2000 {

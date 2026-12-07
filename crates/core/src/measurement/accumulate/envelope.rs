@@ -1,5 +1,7 @@
 //! Analytic amplitude envelopes on bounded, overlapping FFT windows.
-use super::{Complex, EnvelopeBand, MINIMUM_RELATIVE_SPECTRAL_POWER, Welch, usize_f64};
+use super::{
+    Complex, EnvelopeBand, MINIMUM_RELATIVE_SPECTRAL_POWER, MeasurementError, Welch, usize_f64,
+};
 use rustfft::{Fft, FftPlanner};
 use std::{f64::consts::TAU, ops::Range};
 
@@ -85,13 +87,15 @@ impl AnalyticEnvelope {
         &mut self,
         audio: &mut Welch,
         envelopes: &mut [Welch],
-    ) -> [WindowCoverage; 3] {
+        cancel: &impl Fn() -> bool,
+    ) -> Result<[WindowCoverage; 3], MeasurementError> {
+        check_cancel(cancel)?;
         let mut coverage = [WindowCoverage::Full; 3];
         // Reuse the periodic Hann spectrum. Removing its weighted DC estimate
         // changes only DC and the first bin. Level and PSD retain the DC energy.
         let mut reference = spectral_power(&audio.output, EnvelopeBand::Whole, audio.resolution());
         if reference == 0.0 {
-            return coverage;
+            return Ok(coverage);
         }
         remove_hann_dc(&mut audio.output);
         let resolution = audio.resolution();
@@ -101,7 +105,7 @@ impl AnalyticEnvelope {
             .unwrap_or(end);
         let hann = EnvelopeSpectrum::new(&audio.output, reference, resolution, low_end);
         if hann.total <= hann.floor {
-            return coverage;
+            return Ok(coverage);
         }
 
         let (edge, unresolved_edge) = nyquist_policy(&audio.output, hann.total);
@@ -114,6 +118,7 @@ impl AnalyticEnvelope {
         for index in order {
             let band = EnvelopeBand::ALL[index];
             if edge && band == EnvelopeBand::Whole {
+                check_cancel(cancel)?;
                 reference = self.measure_edge_spectrum(audio);
                 spectrum = EnvelopeSpectrum::new(&audio.output, reference, resolution, low_end);
                 kaiser = true;
@@ -122,7 +127,7 @@ impl AnalyticEnvelope {
                 // A Kaiser lobe can cross 100 Hz even when the Hann support
                 // is contained. Restore and use the same spectrum for the
                 // split decision, the cut, and the reconstructed envelope.
-
+                check_cancel(cancel)?;
                 audio.fill_window_input(0.0);
                 audio.transform_input();
                 remove_hann_dc(&mut audio.output);
@@ -162,14 +167,15 @@ impl AnalyticEnvelope {
                 retained,
                 kaiser,
                 previous.as_ref(),
-            ));
+                cancel,
+            )?);
             if self.centers.is_empty() {
                 coverage[index] = WindowCoverage::Unresolved;
             } else if narrowed {
                 coverage[index] = WindowCoverage::Narrowed;
             }
         }
-        coverage
+        Ok(coverage)
     }
 
     fn measure_edge_spectrum(&mut self, audio: &mut Welch) -> f64 {
@@ -206,10 +212,11 @@ impl AnalyticEnvelope {
         band: Range<usize>,
         edge: bool,
         previous: Option<&Range<usize>>,
-    ) -> Range<usize> {
+        cancel: &impl Fn() -> bool,
+    ) -> Result<Range<usize>, MeasurementError> {
         let (compact, discarded) = compact_band(&audio.output, band.clone());
         if previous != Some(&compact) {
-            self.interpolate_band(audio, compact.clone(), edge);
+            self.interpolate_band(audio, compact.clone(), edge, cancel)?;
         }
         let mut used = compact.clone();
         if discarded > 0.0 && compact != band {
@@ -234,19 +241,26 @@ impl AnalyticEnvelope {
                 || mean.is_nan()
                 || maximum_error > MAX_RELATIVE_TAIL_AMPLITUDE * mean
             {
-                self.interpolate_band(audio, band.clone(), edge);
+                self.interpolate_band(audio, band.clone(), edge, cancel)?;
                 used = band;
             }
         }
-
+        check_cancel(cancel)?;
         for &[weighted, weight] in &self.centers {
             envelope.push(weighted / weight);
         }
         envelope.close_segment();
-        used
+        Ok(used)
     }
 
-    fn interpolate_band(&mut self, audio: &Welch, band: Range<usize>, edge: bool) {
+    fn interpolate_band(
+        &mut self,
+        audio: &Welch,
+        band: Range<usize>,
+        edge: bool,
+        cancel: &impl Fn() -> bool,
+    ) -> Result<(), MeasurementError> {
+        check_cancel(cancel)?;
         let n = audio.window.len();
         let len = band.len().next_power_of_two();
         let rate = audio.rate_integer();
@@ -264,7 +278,7 @@ impl AnalyticEnvelope {
             interpolated_len / 8..interpolated_len - interpolated_len / 8,
             phases,
         ) else {
-            return;
+            return Ok(());
         };
         self.weights.clear();
         if grid.millisecond <= MAX_CACHED_WEIGHTS {
@@ -301,6 +315,7 @@ impl AnalyticEnvelope {
         // Shift its sampling phase in frequency and process one residue class
         // at a time, as in one large zero-padded inverse without the large buffer.
         for phase in 0..phases {
+            check_cancel(cancel)?;
             let angle = TAU * usize_f64(phase) / usize_f64(interpolated_len);
             let step = Complex::from_polar(1.0, angle);
             let samples = &mut self.samples[..band.len()];
@@ -342,6 +357,15 @@ impl AnalyticEnvelope {
                 &mut self.centers,
             );
         }
+        Ok(())
+    }
+}
+
+fn check_cancel(cancel: &impl Fn() -> bool) -> Result<(), MeasurementError> {
+    if cancel() {
+        Err(MeasurementError::Cancelled)
+    } else {
+        Ok(())
     }
 }
 
@@ -831,7 +855,9 @@ mod tests {
             for (index, coefficient) in [(bin - 1, -0.5), (bin, 1.0), (bin + 1, -0.5)] {
                 audio.output[index].re = carrier * coefficient;
             }
-            envelope.interpolate_band(&audio, bin - 1..bin + 2, false);
+            envelope
+                .interpolate_band(&audio, bin - 1..bin + 2, false, &|| false)
+                .unwrap();
             let max_error = envelope
                 .centers
                 .iter()
