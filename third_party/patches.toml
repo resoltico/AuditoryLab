@@ -46,6 +46,6 @@ issues = [
     "https://github.com/resoltico/AuditoryLab/issues/49",
     "https://github.com/resoltico/AuditoryLab/issues/53",
 ]
-version = "0.35.2"
-url = "https://static.crates.io/crates/accesskit_windows/accesskit_windows-0.35.2.crate"
-sha256 = "498668b90da9995302a0055aaecad4756932333da2ddef6baee1c00844c430fc"
+version = "0.35.3"
+url = "https://static.crates.io/crates/accesskit_windows/accesskit_windows-0.35.3.crate"
+sha256 = "2cf48dbd04039df6029473f97881c7302010896ff48fa1d967422f312f44a12c"

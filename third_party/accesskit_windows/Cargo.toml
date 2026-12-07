@@ -13,7 +13,7 @@
 edition = "2024"
 rust-version = "1.87"
 name = "accesskit_windows"
-version = "0.35.2"
+version = "0.35.3"
 authors = ["The AccessKit contributors"]
 build = false
 exclude = ["examples"]
@@ -45,7 +45,7 @@ path = "src/lib.rs"
 version = "0.25.2"
 
 [dependencies.accesskit_consumer]
-version = "0.39.2"
+version = "0.39.3"
 
 [dependencies.hashbrown]
 version = "0.17"
