@@ -123,6 +123,10 @@ impl Harness {
 
     fn with_startup_workspace(workspace: Workspace) -> Self {
         install();
+        Self::with_installed_platform(workspace)
+    }
+
+    fn with_installed_platform(workspace: Workspace) -> Self {
         let windows = Windows::new().unwrap();
         let requests = Rc::new(RefCell::new(Vec::new()));
         let adapter = SlintAdapter::install(
@@ -6554,7 +6558,14 @@ fn recording_analysis_callbacks_project_all_findings_at_compact_large_text_size(
 fn recording_analysis_review_screenshots() {
     use slint::private_unstable_api::re_exports::ColorScheme;
 
-    let h = Harness::new();
+    let (workspace, _library, _store) = bound_workspace(
+        auditorylab_app::services::catalog().unwrap(),
+        Capabilities::no_device_playback(),
+    );
+    install();
+    let context = slint::private_unstable_api::ensure_context().unwrap();
+    context.set_color_scheme(ColorScheme::Dark);
+    let h = Harness::with_installed_platform(workspace);
     let ui = h.ui();
     ui.set_monitor_open(false);
     ui.invoke_tab_changed(3);
@@ -6562,15 +6573,26 @@ fn recording_analysis_review_screenshots() {
     let destination =
         std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/tmp/recording-visuals");
     std::fs::create_dir_all(&destination).unwrap();
-    let window = WindowInner::from_pub(ui.window());
+    let switch_to = |scheme| {
+        if context.color_scheme(None) != scheme {
+            context.set_color_scheme(scheme);
+            h.settle();
+            // The first pixels evaluate the animated widget bindings.
+            // Their colors take 150 ms to settle in the pinned toolkit.
+            ui.window().take_snapshot().unwrap();
+            std::thread::sleep(Duration::from_millis(200));
+            h.settle();
+        }
+    };
     let schemes = [("light", ColorScheme::Light), ("dark", ColorScheme::Dark)];
     ui.window().set_size(slint::PhysicalSize::new(1280, 900));
+    h.settle();
+    save_desktop_review_frame(ui, &destination, "cold-dark-empty");
     for (appearance, scheme) in schemes {
-        window.context().set_color_scheme(scheme);
-        h.settle();
+        switch_to(scheme);
         save_desktop_review_frame(ui, &destination, &format!("{appearance}-empty"));
     }
-    window.context().set_color_scheme(ColorScheme::Light);
+    switch_to(ColorScheme::Light);
 
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../app/tests/fixtures/recording/tone.flac");
@@ -6626,8 +6648,7 @@ fn recording_analysis_review_screenshots() {
                 .set_size(slint::PhysicalSize::new(width, height));
             h.settle();
             for (appearance, scheme) in schemes {
-                window.context().set_color_scheme(scheme);
-                h.settle();
+                switch_to(scheme);
                 reveal_scrolled_control(&h, first.label.as_str(), "Recording content");
                 save_desktop_review_frame(
                     ui,
@@ -6635,8 +6656,7 @@ fn recording_analysis_review_screenshots() {
                     &format!("{appearance}-{layout}-{name}-energy"),
                 );
             }
-            window.context().set_color_scheme(ColorScheme::Light);
-            h.settle();
+            switch_to(ColorScheme::Light);
             let spectrum = format!("{spectrum_title} · {legend}");
             reveal_scrolled_control(&h, &spectrum, "Recording content");
             save_desktop_review_frame(ui, &destination, &format!("{layout}-{name}-legend"));
