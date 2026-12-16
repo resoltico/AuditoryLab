@@ -58,8 +58,8 @@ cp "${work}/offline/curl" "${work}/offline/wget"
 chmod +x "${work}/offline/curl" "${work}/offline/wget"
 env -i HOME="${HOME}" PATH="${work}/offline:${base_path}" SHELL=/bin/sh TMPDIR="${work}" \
     sh "${work}/install.sh" --install-dir "${install_dir}" --no-modify-path --uninstall
-[ ! -e "${HOME}/unexpected-download" ] && [ ! -e "${install_dir}" ] || {
+if [ -e "${HOME}/unexpected-download" ] || [ -e "${install_dir}" ]; then
     printf 'Offline uninstall attempted a download or left the install directory behind.\n' >&2
     exit 1
-}
+fi
 printf 'Public install and offline uninstall passed for %s.\n' "${tag}"

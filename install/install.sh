@@ -508,7 +508,9 @@ acquire_path_lock() {
     path_locked=1
 }
 
-macos_arm_hardware() { /usr/sbin/sysctl -in hw.optional.arm64; }
+macos_arm_hardware() {
+    /usr/sbin/sysctl -in hw.optional.arm64 || die 'Could not detect the native macOS processor.'
+}
 detect_platform() {
     kernel=$(uname -s); machine=$(uname -m)
     case "${kernel}" in
@@ -516,7 +518,7 @@ detect_platform() {
             macos_version=$(sw_vers -productVersion)
             case "${macos_version%%.*}" in '' | *[!0-9]*) die 'Could not read the macOS version.' ;; *) : ;; esac
             [ "${macos_version%%.*}" -ge "${minimum_macos}" ] || die "${product_name} requires macOS ${minimum_macos} or later."
-            arm_hardware=$(macos_arm_hardware) || die 'Could not detect the native macOS processor.'
+            arm_hardware=$(macos_arm_hardware)
             [ "${arm_hardware}" != 1 ] || machine=arm64
             system="macOS ${macos_version} · ${machine}"
             ;;
@@ -768,7 +770,7 @@ append_owned_paths() {
         if [ "${last_byte_lines}" = 0 ]; then
             printf '\n' >> "${stage}/path-added.${record_index}"
             # Keep the original bytes identifiable when the separator is ours.
-            preimage_digest=$(sha256_of "${stage}/path-before.${record_index}") || die "Could not seal startup separator ownership: ${file}"
+            preimage_digest=$(sha256_of "${stage}/path-before.${record_index}")
             printf '0:%s\n' "${preimage_digest}" > "${new_state}/paths/${record_index}.created"
             path_receipt_changed=1
         fi
@@ -1024,6 +1026,7 @@ remove_owned_paths() {
         case "${matches}" in
             *'
 '*) note PATH "Multiple identical startup entries were left in ${file}; inspect them before removing any."; continue ;;
+            *) ;;
         esac
         line_number=${matches%%:*}
         : > "${after}"
@@ -1036,11 +1039,14 @@ remove_owned_paths() {
                 if [ -s "${after}" ] && [ ! -s "${stage}/path-suffix" ]; then
                     prefix_bytes=$(wc -c < "${after}")
                     head -c "$((prefix_bytes - 1))" "${after}" > "${stage}/path-without-separator" || die "Could not prepare startup file: ${file}"
-                    if [ "$(sha256_of "${stage}/path-without-separator")" = "${path_created#0:}" ]; then
+                    preimage_digest=$(sha256_of "${stage}/path-without-separator")
+                    if [ "${preimage_digest}" = "${path_created#0:}" ]; then
                         cat "${stage}/path-without-separator" > "${after}" || die "Could not prepare startup file: ${file}"
                     fi
                 fi
                 ;;
+            0 | 1) ;;
+            *) owned_error ;;
         esac
         cat "${stage}/path-suffix" >> "${after}" || die "Could not prepare startup file: ${file}"
         cmp -s "${file}" "${before}" || die "Startup file changed or became unreadable: ${file}"

@@ -367,6 +367,30 @@ run_installer /bin/sh; expect_exit 0 'update retains the recorded separator owne
 run_installer /bin/sh --uninstall; expect_exit 0 'uninstall removes the entry and its verified separator'
 assert 'startup file restored byte-for-byte' cmp -s "${fixture_home}/.profile" "${work}/original-startup"
 
+begin 'uninstall refuses when it cannot hash the candidate separator preimage'
+printf '# startup content without a final newline' > "${fixture_home}/.profile"
+cp "${fixture_home}/.profile" "${fixture_home}/expected-before"
+run_installer /bin/sh; expect_exit 0 'install records the original profile digest'
+cp "${fixture_home}/.profile" "${work}/installed-startup"
+mkdir "${fixture_home}/tools"
+cat > "${fixture_home}/tools/sha256sum" <<'SH'
+#!/bin/sh
+set -eu
+input=$(mktemp)
+trap 'rm -f -- "${input}"' EXIT
+cat > "${input}"
+if cmp -s "${input}" "${HOME}/expected-before"; then exit 89; fi
+if [ -x /usr/bin/sha256sum ]; then /usr/bin/sha256sum < "${input}"
+else /usr/bin/shasum -a 256 < "${input}"; fi
+SH
+chmod +x "${fixture_home}/tools/sha256sum"
+fixture_path="${fixture_home}/tools:${base_path}"
+run_installer /bin/sh --uninstall; expect_failure 'separator hash failure cancels uninstall'
+assert 'hash failure identifies the separator preimage' grep -Eq 'Could not read or hash: .*/path-without-separator$' "${work}/out"
+assert 'startup file is intact after hash failure' cmp -s "${fixture_home}/.profile" "${work}/installed-startup"
+assert 'hash failure preserves executable' test -x "${fixture_home}/.local/bin/${command_name}"
+assert 'hash failure preserves ownership' test -f "${fixture_home}/.local/bin/.${command_name}-install/state.sha256"
+
 begin 'offline uninstall ignores an inherited release pin'
 run_installer /bin/sh --no-modify-path; expect_exit 0 'install managed executable'
 if env -i HOME="${fixture_home}" PATH="${base_path}" SHELL=/bin/sh TMPDIR="${work}" \
