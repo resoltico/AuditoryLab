@@ -2,6 +2,13 @@
 
 ## [Unreleased]
 
+- Install and uninstall report the target, planned PATH edits and any backup before activation or removal. [Installation](docs/INSTALL.md)
+- Retry Windows uninstall after a failure removing the ownership receipt. [Uninstall](docs/INSTALL.md#uninstall)
+- Warn when a Windows machine PATH copy can take precedence in a fresh session. Treat Unix PATH aliases of the installed file as the same copy. [Troubleshooting](docs/INSTALL.md#troubleshooting)
+- Preserve duplicate Unix startup entries and restore an installer-added separator when the original bytes still match. [Uninstall](docs/INSTALL.md#uninstall)
+- Detect the native macOS processor when PATH omits `/usr/sbin`.
+- Ignore inherited release pins during offline uninstall on macOS and Linux. [Uninstall](docs/INSTALL.md#uninstall)
+
 ## [0.15.0] - 2026-12-07
 
 - `analyze --start` and `--seconds` require values when supplied. Omit an option to use its default.

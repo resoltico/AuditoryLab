@@ -230,3 +230,18 @@ jobs:
           (cd target/assets && sha256sum -- *) | sort > target/built-digests
           diff target/built-digests target/uploaded-digests
           gh release edit "$tag" --draft=false --latest
+
+  public-install:
+    name: Smoke-test the public installer
+    needs: publish
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the CLI runtime library
+        run: |
+          sudo apt-get update --error-on=any
+          sudo apt-get install --yes --no-install-recommends libasound2t64
+      - run: sh install/smoke-public.sh "$GITHUB_REPOSITORY" "v${RELEASE_VERSION}" auditorylab

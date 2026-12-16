@@ -79,6 +79,11 @@ Slint is selected under its offered GPL-3.0-only alternative, which can combine 
 
 The publishing job downloads the verified bytes and rechecks their checksums. It checks that main still names the checked commit, creates a draft release, compares uploaded digests with the built bytes, then publishes. It never replaces published tags or assets.
 
+After publication, the public installer smoke job checks the published shell
+installer against `SHA256SUMS`, installs the release on Linux, runs the installed
+CLI by full path, and uninstalls with download commands blocked. If the check
+fails, inspect the published assets and job output before deciding how to recover.
+
 If publication stops at a draft, inspect the failed step and its logs and compare every uploaded digest and source commit. Resolve recovery of that draft explicitly; a failed job alone does not establish whether server-side publication occurred. Changed published bytes need a new version.
 
 To verify a public download, compare its `SHA256SUMS` entry and GitHub asset digest, verify its attestation against the release workflow/source commit, then inspect the extracted binary's `--version` and `SOURCE.txt`.

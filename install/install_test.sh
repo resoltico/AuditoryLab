@@ -155,7 +155,7 @@ for boundary in macos linux unsupported; do
 requests=$2; boundary_kernel=$3; boundary_machine=$4
 uname() { case "$1" in -s) printf '%s\n' "${boundary_kernel}" ;; -m) printf '%s\n' "${boundary_machine}" ;; *) exit 91 ;; esac; }
 sw_vers() { printf '99.0\n'; }
-sysctl() { printf '1\n'; }
+macos_arm_hardware() { printf '1\n'; }
 fetch() { printf '%s\n' "$1" >> "${requests}"; if [ "$1" = "${checksum_name}" ]; then : > "$2"; else exit 73; fi; }
 validate_settings
 parse_args --version 1.2.3
@@ -177,6 +177,14 @@ EOF
         assert "${boundary} requests checksum then archive" test "${request_count}" = 2
     fi
 done
+
+if [[ "${platform}" == macos ]]; then
+    begin 'macOS install with no sbin on PATH chooses the native archive'
+    fixture_path=/usr/bin:/bin
+    run_installer /bin/sh --no-modify-path
+    expect_exit 0 'minimal PATH install'
+    assert 'native payload installed' test -x "${fixture_home}/.local/bin/${command_name}"
+fi
 
 begin 'primary archive checksum blocks execution before version bootstrap'
 primary_control=${work}/primary-control; mkdir -p "${primary_control}/dist" "${primary_control}/payload" "${primary_control}/tmp"
@@ -317,6 +325,19 @@ assert 'exported file has RIFF signature' test "${riff_signature}" = RIFF
 run_installer /bin/sh --install-dir "${custom_dir}" --uninstall; expect_exit 0 'custom uninstall'
 assert 'installer-created folder removed' test ! -e "${custom_dir}"
 
+begin 'PATH aliases of the installed executable report the same copy'
+mkdir "${fixture_home}/bin" "${fixture_home}/other"
+ln -s "${fixture_home}/bin" "${fixture_home}/alias"
+fixture_path="${fixture_home}/alias:${base_path}"
+run_installer /bin/sh --install-dir "${fixture_home}/bin" --no-modify-path
+expect_exit 0 'installation with a symlinked PATH directory'
+if grep -Fq 'installer session finds another' "${work}/out"; then fail 'same executable through a PATH alias was reported as a competing copy'; fi
+cp "${fixture_home}/bin/${command_name}" "${fixture_home}/other/${command_name}"
+fixture_path="${fixture_home}/other:${fixture_path}"
+run_installer /bin/sh --install-dir "${fixture_home}/bin" --no-modify-path
+expect_exit 0 'reinstall with a different executable on PATH'
+assert 'different file is still reported even with identical contents' grep -Fq "installer session finds another ${command_name}: ${fixture_home}/other/${command_name}" "${work}/out"
+
 begin 'unrelated marker mention and another installation PATH are preserved'
 printf "printf '%%s\\n' '# added by the %s installer is documentation'\n" "${product_name}" > "${fixture_home}/.profile"
 run_installer /bin/sh --install-dir "${fixture_home}/A"; expect_exit 0 'installation A'
@@ -327,6 +348,40 @@ assert 'B PATH remains' grep -Fq "${fixture_home}/B" "${fixture_home}/.profile"
 assert 'unrelated marker mention retained' grep -Fq 'is documentation' "${fixture_home}/.profile"
 run_installer /bin/sh --install-dir "${fixture_home}/B" --uninstall; expect_exit 0 'uninstall B'
 assert 'user line still retained' grep -Fq 'is documentation' "${fixture_home}/.profile"
+
+begin 'uninstall preserves an ambiguous duplicate PATH entry'
+run_installer /bin/sh; expect_exit 0 'install with an owned PATH entry'
+cp "${fixture_home}/.profile" "${work}/owned-startup-line"
+cat "${work}/owned-startup-line" >> "${fixture_home}/.profile"
+cp "${fixture_home}/.profile" "${work}/duplicate-startup"
+run_installer /bin/sh --uninstall; expect_exit 0 'uninstall with duplicate entries'
+assert 'duplicate entries remain byte-for-byte' cmp -s "${fixture_home}/.profile" "${work}/duplicate-startup"
+assert 'duplicate-entry warning names the startup file' grep -Fq "Multiple identical startup entries were left in ${fixture_home}/.profile" "${work}/out"
+
+begin 'uninstall restores a profile without a final newline'
+printf '# existing profile without a newline' > "${fixture_home}/.profile"
+cp "${fixture_home}/.profile" "${work}/original-startup"
+run_installer /bin/sh; expect_exit 0 'install adds its entry after a separator'
+assert 'installer still adds a PATH entry' test "$(marker_count "${fixture_home}/.profile")" = 1
+run_installer /bin/sh; expect_exit 0 'update retains the recorded separator ownership'
+run_installer /bin/sh --uninstall; expect_exit 0 'uninstall removes the entry and its verified separator'
+assert 'startup file restored byte-for-byte' cmp -s "${fixture_home}/.profile" "${work}/original-startup"
+
+begin 'offline uninstall ignores an inherited release pin'
+run_installer /bin/sh --no-modify-path; expect_exit 0 'install managed executable'
+if env -i HOME="${fixture_home}" PATH="${base_path}" SHELL=/bin/sh TMPDIR="${work}" \
+    "${env_prefix}_VERSION=snapshot" "${env_prefix}_DOWNLOAD_BASE=${fixture_home}/missing-mirror" \
+    sh "${installer}" --uninstall --no-modify-path > "${work}/out" 2>&1; then last_exit=0; else last_exit=$?; fi
+expect_exit 0 'offline uninstall with stale inherited version'
+assert 'managed executable removed' test ! -e "${fixture_home}/.local/bin/${command_name}"
+
+begin 'uninstall retains a separator needed by later startup content'
+printf '# existing profile without a newline' > "${fixture_home}/.profile"
+run_installer /bin/sh; expect_exit 0 'install adds its entry after a separator'
+printf '# user addition without a newline' >> "${fixture_home}/.profile"
+printf '# existing profile without a newline\n# user addition without a newline' > "${work}/edited-startup"
+run_installer /bin/sh --uninstall; expect_exit 0 'uninstall preserves the later user content'
+assert 'unrelated bytes and necessary separator remain' cmp -s "${fixture_home}/.profile" "${work}/edited-startup"
 
 begin 'startup path changes are remembered; edited entries survive'
 mkdir -p "${fixture_home}/original-zdot" "${fixture_home}/different-zdot"

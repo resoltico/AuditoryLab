@@ -149,6 +149,10 @@ otherwise `~/.local/bin/auditorylab`. On Windows it is
 `%LOCALAPPDATA%\Programs\AuditoryLab\auditorylab.exe`.
 Choose another absolute folder with `--install-dir DIR` or `-InstallDir DIR`.
 
+Before activating or removing the executable, the installer prints the operation,
+version and full path. The output also identifies planned PATH edits and any
+backup of a replaced executable.
+
 Open a new terminal after PATH changes, then verify:
 
 ```sh
@@ -199,7 +203,9 @@ powershell -NoProfile -ExecutionPolicy ByPass -File (Join-Path $HOME 'install-au
 if ($LASTEXITCODE -ne 0) { throw "Installer failed ($LASTEXITCODE)." }
 ```
 
-If you use `AUDITORYLAB_VERSION` instead of a command-line version option, that environment pin remains set in the session; clear it to return to latest:
+`AUDITORYLAB_VERSION` supplies the release for install or update when no version
+argument is given. Uninstall uses the local receipt. Clear an environment pin to
+return to latest:
 
 ```sh
 unset AUDITORYLAB_VERSION
@@ -211,8 +217,11 @@ Remove-Item Env:AUDITORYLAB_VERSION -ErrorAction SilentlyContinue
 
 For offline removal after quick install, save and review the installer from the
 release tag matching the installed executable's version before going offline.
-Use the download step above and substitute the installed version. Fetching the
-current latest script later may give you a different ownership protocol.
+Run the exact executable path printed at installation with `--version`, then
+use the download step above and substitute that version. Use the printed install
+directory when there are several installations or the default directory changed.
+Fetching the current latest script later may give you a different ownership
+protocol.
 
 The installer stages files privately on the destination filesystem and uses a
 per-product, per-directory exclusive lock. A held lock fails promptly; there are
@@ -273,18 +282,21 @@ directory, then remove only the files you intend to remove. An installer-created
 directory is removed only if empty and never if it is a filesystem root.
 
 Unix PATH cleanup uses the exact recorded startup path and generated line or Fish
-entry for this install directory. It preserves other installations and user edits;
-symlinked startup files remain symlinks. Windows removes only its exact added user
-PATH entry, preserving raw text, empty segments, environment references and value
-kind. A PATH entry can be conservatively retained with a warning if unrelated
+entry for this install directory. Identical duplicate entries are kept with the
+startup filename reported for inspection. A separator added to a file without
+a final newline is removed when the original content can be verified and no
+user content follows the entry. Symlinked startup files remain symlinks. Windows
+removes only its exact added user PATH entry, preserving raw text, empty segments,
+environment references and value kind. A PATH entry can be conservatively retained with a warning if unrelated
 files remain in the shared install directory; removing it could break other tools.
 `NoModifyPath` also suppresses PATH cleanup during
 uninstall and reports the entry left for manual removal.
 
 Windows uninstall removes an owned PATH entry before deleting
 the executable or receipt. A failed PATH write leaves those files intact for
-retry. A later file-removal failure can leave partial progress; inspect the
-reported paths before retrying or using the manual cleanup above.
+retry. A later file-removal failure can leave partial progress. Use the same
+uninstall command to finish pending cleanup after resolving the reported cause.
+Preserve any reported transaction directory while diagnosing a failure.
 
 Your recipes, User Library, recordings, exports and desktop preferences are not installer-managed files.
 
@@ -370,8 +382,9 @@ CPU, minimum OS/runtime and device policy. Do not bypass checksum verification.
 If PATH was not changed, use the quoted full path printed by the installer or
 open a new terminal after successful persistence.
 
-The installer warns when another executable wins on its session's PATH. Use
-the quoted full path it prints to run the installed copy. To check what your
+The installer warns when another executable wins on its session's PATH. Windows
+also checks whether a machine PATH copy can take precedence when a new environment
+is built. Use the quoted full path to run the installed copy. To check what your
 own shell resolves, run `command -v auditorylab` on macOS or Linux, or
 `Get-Command auditorylab.exe` in PowerShell. Remove a conflicting installation
 using the method that installed it.
