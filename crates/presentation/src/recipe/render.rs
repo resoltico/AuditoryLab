@@ -35,19 +35,19 @@ pub(crate) fn document_notes(snapshot: &RecipeSnapshot) -> String {
     if let Some(modified) = document.modified_at {
         let _ = writeln!(text, "Edited: {modified}");
     }
-    if let Some(notes) = crate::recipe::snapshot_about(snapshot)
-        .and_then(|a| a.summary)
-        .filter(|s| !s.is_empty())
-    {
+    let notes = snapshot
+        .recipe()
+        .description()
+        .and_then(|description| description.notes.as_deref())
+        .filter(|s| !s.is_empty());
+    if let Some(notes) = notes {
         let _ = writeln!(text, "Sound notes: {notes}");
     }
     for ancestor in snapshot.recipe().lineage() {
-        let _ = write!(
-            text,
-            "Based on: {}\nAncestor note: {}\nResearch findings describe the \
-            ancestor, not this sound.\n",
-            ancestor.title, ancestor.note
-        );
+        let _ = writeln!(text, "Based on: {}", ancestor.title);
+        if notes != Some(ancestor.note.as_str()) {
+            let _ = writeln!(text, "Ancestor note: {}", ancestor.note);
+        }
     }
     text
 }
@@ -88,24 +88,32 @@ pub fn recipe_description(value: &auditorylab_app::services::Description<'_>) ->
     crate::snapshot_description_with_history(value.source().snapshot(), value.history_warnings())
 }
 
-/// The research text of a snapshot in its shared display order.
-pub fn snapshot_research(value: &RecipeSnapshot) -> Vec<(&'static str, String)> {
-    crate::recipe::snapshot_about(value)
-        .and_then(|a| a.research)
-        .map_or_else(Vec::new, |a| {
-            [
-                ("Studied for", a.studied_for),
-                ("Summary", a.summary),
-                ("Measured", a.measured),
-                ("Study", a.study),
-                ("Adaptation", a.adaptation),
-                ("Citation", a.citation),
-                ("Link", a.source_url),
-            ]
-            .into_iter()
-            .filter_map(|(label, value)| value.map(|text| (label, text)))
-            .collect()
-        })
+/// Research and bibliography in shared display order, with explicit evidence scope.
+pub(crate) fn research_context(recipe: &auditorylab_core::Recipe) -> String {
+    let mut text = String::new();
+    let primary = super::research_record(recipe).map(|(index, evidence, source)| {
+        let a = super::describe_research(evidence, source);
+        let _ = writeln!(text, "Evidence scope: {}", evidence.scope.label());
+        for (label, value) in [
+            ("Studied for", a.studied_for),
+            ("Summary", a.summary),
+            ("Measured", a.measured),
+            ("Study", a.study),
+            ("Adaptation", a.adaptation),
+            ("Citation", a.citation),
+            ("Link", a.source_url),
+        ] {
+            if let Some(value) = value {
+                let _ = writeln!(text, "{label}: {value}");
+            }
+        }
+        (index, source.key.as_str())
+    });
+    if let Some(note) = super::ancestor_research_note(recipe) {
+        let _ = writeln!(text, "{note}");
+    }
+    text.push_str(&super::further_evidence(recipe, primary));
+    text
 }
 
 /// A library row using cached nominal classification, without target compilation.
@@ -132,8 +140,7 @@ pub fn snapshot_library_label(value: &RecipeSnapshot) -> String {
             ""
         },
         structure,
-        crate::recipe::snapshot_about(snapshot)
-            .and_then(|a| a.research)
+        super::research(snapshot.recipe())
             .and_then(|a| a.studied_for)
             .unwrap_or_else(|| "Custom recipe".into()),
         human_duration(snapshot.recipe().timing().duration_seconds.get())
@@ -146,7 +153,7 @@ pub fn snapshot_details_at(value: &RecipeSnapshot, rate: SampleRate) -> String {
     let snapshot = value;
     let mut text = format!("{}\n", origin_line(snapshot.origin()));
     text.push_str(&document_notes(snapshot));
-    text.push_str(&crate::recipe::further_evidence(snapshot.recipe()));
+    text.push_str(&research_context(snapshot.recipe()));
     text.push('\n');
     for c in snapshot.sound().components() {
         let _ = writeln!(text, "Component {}: {}", c.id, crate::recipe::component(c));
@@ -196,10 +203,7 @@ pub fn snapshot_description_with_history(
     for warning in warnings {
         let _ = writeln!(out, "{}", crate::errors::publication::warning(warning));
     }
-    for (label, value) in crate::snapshot_research(snapshot) {
-        let _ = writeln!(out, "{label}: {value}");
-    }
-    out.push_str(&crate::recipe::further_evidence(snapshot.recipe()));
+    out.push_str(&research_context(snapshot.recipe()));
     let rate = SampleRate::DEFAULT;
     match snapshot.at(rate) {
         Ok(sound) => {

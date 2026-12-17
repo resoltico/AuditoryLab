@@ -46,11 +46,12 @@ export component LibraryPane inherits Rectangle {
     in property <bool> can-manage-library;
     in property <bool> can-new;
     in property <bool> can-open-study;
+    in property <string> reference-error;
     in property <bool> can-preview;
     in property <bool> can-request-trash;
     in property <[CatalogRow]> catalog;
     callback clear-applied-filters();
-    callback close-open-file(EntryAddress);
+    callback close-open-file(EntryAddress) -> bool;
     in-out property <int> collection-choice;
     callback collection-filter(int, int);
     in property <[string]> collection-labels;
@@ -61,7 +62,7 @@ export component LibraryPane inherits Rectangle {
     callback export-recipe();
     callback export-wav();
     in property <string> file-activity;
-    in-out property <string> focused-library-key;
+    in-out property <string> focused-library-row;
     in property <bool> has-results;
     callback library-action(EntryAddress, LibraryMutationAction, string);
     in property <string> library-alert;
@@ -70,6 +71,7 @@ export component LibraryPane inherits Rectangle {
     in property <string> library-dates;
     in property <string> library-dates-utc;
     in-out property <bool> library-detail;
+    in property <string> details-accessible-id;
     in property <string> library-empty-message;
     in property <bool> library-filters-active;
     in property <EntryAddress> library-entry;
@@ -83,8 +85,11 @@ export component LibraryPane inherits Rectangle {
     callback reset-library-sort();
     callback show-saved();
     callback initialize-library();
+    callback library-window-active() -> bool;
     private property <bool> library-restore-ready: false;
     private property <bool> library-restoring: false;
+    private property <bool> focus-details-on-mount: false;
+    private property <bool> restore-results-focus: false;
     in-out property <length> library-scroll-y;
     in property <string> library-token;
     in property <bool> library-trashed;
@@ -108,22 +113,51 @@ export component LibraryPane inherits Rectangle {
     callback resize-library-pane(float);
     callback rhythm-filter(int, int);
     callback search(string);
-    callback select(EntryAddress);
-    in-out property <int> selected;
-    callback show-research();
+    callback select(EntryAddress) -> bool;
+    in property <string> selected-library-row;
+    callback show-recipe-details();
     in-out property <length> sidebar-width;
     in-out property <int> sort-choice;
     in property <[string]> sort-labels;
     in property <string> sound-title;
     in property <string> structure;
     in property <string> studied;
-    in property <string> summary;
+    in property <string> sound-notes;
+    in property <string> research-summary;
+    in property <bool> can-show-recipe-details;
     in property <int> tab-index;
     in property <length> ui-size;
 
     accessible-role: tab-panel;
     accessible-label: ViewCaptions.library;
     visible: root.tab-index == 0;
+    changed visible => {
+        if !root.visible {
+            root.focus-details-on-mount = false;
+            root.restore-results-focus = false;
+        }
+    }
+    changed compact => {
+        if !root.compact {
+            root.focus-details-on-mount = false;
+            root.restore-results-focus = false;
+        }
+    }
+    changed library-detail => {
+        if !root.library-detail { root.focus-details-on-mount = false; }
+    }
+
+    public function prepare-results-restoration() {
+        root.library-restore-ready = false;
+        root.library-restoring = true;
+        root.restore-results-focus = true;
+        root.focused-library-row = "";
+    }
+
+    function return-to-results() {
+        root.prepare-results-restoration();
+        root.library-detail = false;
+    }
 
     VerticalBox {
         spacing: 0px;
@@ -290,6 +324,17 @@ export component LibraryPane inherits Rectangle {
                         Button {
                             text: Terms.caption-library-filters;
                             triggered => { root.open-library-filters(); }
+
+                            property <bool> restore-empty-results-focus: root.restore-results-focus
+                                && !root.library-restoring && root.selected-library-row == "";
+                            init => { self.focus-empty-results(); }
+                            changed restore-empty-results-focus => { self.focus-empty-results(); }
+                            function focus-empty-results() {
+                                if self.restore-empty-results-focus {
+                                    root.restore-results-focus = false;
+                                    if root.library-window-active() { self.focus(); }
+                                }
+                            }
                         }
                     }
 
@@ -396,6 +441,10 @@ export component LibraryPane inherits Rectangle {
                         if self.restore-ready {
                             self.content-y = root.library-scroll-y;
                             root.library-restoring = false;
+                            if root.restore-results-focus && root.selected-library-row != "" {
+                                root.restore-results-focus = false;
+                                root.focused-library-row = root.selected-library-row;
+                            }
                         }
                     }
                     init => { self.restore-scroll(); }
@@ -452,8 +501,9 @@ export component LibraryPane inherits Rectangle {
                             }
                         }
 
-                        for item[index] in root.catalog: catalog-row := Rectangle {
-                            property <bool> selected-row: root.selected == index;
+                        for item in root.catalog: catalog-row := Rectangle {
+                            property <bool> selected-row: item.occurrence != "" &&
+                                root.selected-library-row == item.occurrence;
                             property <bool> reveal-ready: self.selected-row && root.initial-layout-ready &&
                                 entries.visible-width > 0px && entries.visible-height > 0px &&
                                 self.width > 0px && self.height > 0px;
@@ -472,20 +522,10 @@ export component LibraryPane inherits Rectangle {
                             border-radius: 6px;
                             background: self.selected-row ?
                                 Palette.accent-background.with-alpha(0.12) : Palette.background;
-                            border-width: focus.has-focus ? 2px : 0px;
-                            border-color: root.selected == index ? Palette.accent-background :
+                            border-width: self.selected-row && root.focused-library-row ==
+                                item.occurrence ? 2px : 0px;
+                            border-color: self.selected-row ? Palette.accent-background :
                                 Palette.border;
-                            accessible-role: list-item;
-                            accessible-label: item.text;
-                            accessible-item-selectable: item.binding != "";
-                            accessible-item-selected: self.selected-row;
-                            property <bool> wants-focus: self.selected-row && item.binding != "" &&
-                                root.focused-library-key == item.binding;
-                            changed wants-focus => { if self.wants-focus { self.ensure-visible(ScrollBehavior.instant); focus.focus(); } }
-
-                            accessible-action-default => {
-                                touch.clicked();
-                            }
 
                             card-content := VerticalLayout {
                                 x: 10px;
@@ -500,6 +540,7 @@ export component LibraryPane inherits Rectangle {
 
                                     Text {
                                         text: item.title;
+                                        accessible-label: item.title;
                                         font-size: root.ui-size * 1.08;
                                         font-weight: 600;
                                         min-width: 0px;
@@ -539,50 +580,71 @@ export component LibraryPane inherits Rectangle {
                                 }
                             }
 
-                            focus := FocusScope {
-                                enabled: item.binding != "";
-                                focus-on-tab-navigation: catalog-row.selected-row && item.binding
-                                    != "";
-                                changed has-focus => {
-                                    if self.has-focus {
-                                        catalog-row.ensure-visible(ScrollBehavior.instant);
-                                        root.focused-library-key = item.binding;
-                                    }
-                                    else if catalog-row.selected-row && root.focused-library-key ==
-                                        item.binding { root.focused-library-key = ""; }
-                                }
-                                key-pressed(event) => {
-                                    if event.text == Key.DownArrow || event.text == Key.UpArrow ||
-                                        event.text == Key.Home || event.text == Key.End {
-                                        root.navigate-library(root.navigation-step(event.text));
-                                        root.focused-library-key = root.library-key;
-                                        return accept;
-                                    }
-                                    if event.text == Terms.caption-line-break || event.text == " " {
-                                        root.select(item.entry);
-                                        root.library-detail = true;
-                                        return accept;
-                                    }
-                                    return reject;
-                                }
-                            }
-                                    // Above the focus scope, so a pointer press reaches it.
-                                    touch := TouchArea {
-                                enabled: item.binding != "";
-                                private property <EntryAddress> captured;
-                                private property <bool> armed:false;
-                                changed pressed => {
-                                    if self.pressed {
-                                        self.captured = item.entry;
-                                        self.armed = true;
-                                    }
-                                }
-                                clicked => {
-                                    focus.focus();
-                                    root.select(self.armed ? self.captured : item.entry);
-                                    self.armed = false;
+                            if item.occurrence != "": interaction := Rectangle {
+                                accessible-role: list-item;
+                                accessible-label: item.text;
+                                accessible-item-selectable: true;
+                                accessible-item-selected: catalog-row.selected-row;
+                                accessible-action-default => { self.activate(item.entry, true); }
 
-                                    root.library-detail = true;
+                                property <bool> wants-focus: catalog-row.selected-row &&
+                                    root.focused-library-row == item.occurrence;
+                                changed wants-focus => {
+                                    if self.wants-focus {
+                                        catalog-row.ensure-visible(ScrollBehavior.instant);
+                                        focus.focus();
+                                    }
+                                }
+
+                                function activate(address: EntryAddress, keyboard-focus: bool) {
+                                    if root.select(address) {
+                                        if root.compact {
+                                            root.focus-details-on-mount = keyboard-focus;
+                                        } else {
+                                            focus.focus();
+                                        }
+                                        root.library-detail = true;
+                                    }
+                                }
+
+                                focus := FocusScope {
+                                    focus-on-tab-navigation: catalog-row.selected-row;
+                                    changed has-focus => {
+                                        if self.has-focus {
+                                            catalog-row.ensure-visible(ScrollBehavior.instant);
+                                            root.focused-library-row = item.occurrence;
+                                        }
+                                        else if root.focused-library-row == item.occurrence {
+                                            root.focused-library-row = "";
+                                        }
+                                    }
+                                    key-pressed(event) => {
+                                        if event.text == Key.DownArrow || event.text == Key.UpArrow
+                                            || event.text == Key.Home || event.text == Key.End {
+                                            root.navigate-library(root.navigation-step(event.text));
+                                            return accept;
+                                        }
+                                        if event.text == Terms.caption-line-break || event.text == " " {
+                                            interaction.activate(item.entry, true);
+                                            return accept;
+                                        }
+                                        return reject;
+                                    }
+                                }
+
+                                TouchArea {
+                                    private property <EntryAddress> captured;
+                                    private property <bool> armed: false;
+                                    changed pressed => {
+                                        if self.pressed {
+                                            self.captured = item.entry;
+                                            self.armed = true;
+                                        }
+                                    }
+                                    clicked => {
+                                        interaction.activate(self.armed ? self.captured : item.entry, false);
+                                        self.armed = false;
+                                    }
                                 }
                             }
                         }
@@ -710,6 +772,9 @@ export component LibraryPane inherits Rectangle {
                 }
             }
             if root.has-results && (!root.compact || root.library-detail): details := ScrollView {
+                accessible-role: groupbox;
+                accessible-id: root.details-accessible-id;
+                accessible-label: Terms.caption-details-and-sources;
                         // Follow the visible width so long text wraps rather than widening the
                         // page.
                         VerticalBox {
@@ -717,11 +782,13 @@ export component LibraryPane inherits Rectangle {
                     spacing: 10px;
                     if root.compact: Button {
                         text: Terms.action-back-to-recipes;
-                        triggered => {
-                            root.library-restore-ready = false;
-                            root.library-restoring = true;
-                            root.library-detail = false;
+                        init => {
+                            if root.focus-details-on-mount {
+                                root.focus-details-on-mount = false;
+                                self.focus();
+                            }
                         }
+                        triggered => { root.return-to-results(); }
                     }
 
                     if root.file-activity != "": Text {
@@ -787,6 +854,21 @@ export component LibraryPane inherits Rectangle {
                             }
                         }
 
+                        if root.can-show-recipe-details: HorizontalBox {
+                            padding: 0px;
+                            vertical-stretch: 0;
+
+                            Button {
+                                text: Terms.action-recipe-details-dialog;
+                                horizontal-stretch: 0;
+                                triggered => { root.show-recipe-details(); }
+                            }
+
+                            Rectangle {
+                                horizontal-stretch: 1;
+                            }
+                        }
+
                         if root.library-token != "" && !root.library-trashed: BoundButton {
                             enabled: Actions.edit-saved-recipe.enabled;
                             text: Actions.edit-saved-recipe.label;
@@ -798,7 +880,13 @@ export component LibraryPane inherits Rectangle {
                             enabled: Actions.close-open-file.enabled;
                             text: Actions.close-open-file.label;
                             entry: root.library-entry;
-                            activated(entry) => { root.close-open-file(entry); }
+                            activated(entry) => {
+                                let restore-focus = root.compact && root.library-detail && self.has-focus;
+                                if root.close-open-file(entry) && restore-focus && root.visible
+                                    && !root.has-results {
+                                    root.return-to-results();
+                                }
+                            }
                         }
                         if root.open-files-scope: BoundButton {
                             enabled: Actions.edit-external-file.enabled;
@@ -891,9 +979,20 @@ export component LibraryPane inherits Rectangle {
                             }
                         }
 
-                        // A custom recipe has no study or summary to show.
-                        if root.studied != "" || root.summary != "" ||
-                            root.can-open-study: Section {
+                        if root.sound-notes != "": Section {
+                            title: ViewCaptions.sound-notes;
+                            ui-size: root.ui-size;
+
+                            Text {
+                                text: root.sound-notes;
+                                min-width: 0px;
+                                wrap: word-wrap;
+                                vertical-stretch: 0;
+                                accessible-role: text;
+                            }
+                        }
+
+                        if root.studied != "" || root.research-summary != "": Section {
                             title: Terms.caption-research-summary;
                             ui-size: root.ui-size;
                             if root.studied != "": Text {
@@ -903,30 +1002,35 @@ export component LibraryPane inherits Rectangle {
                                 wrap: word-wrap;
                                 vertical-stretch: 0;
                             }
-                            if root.summary != "": Text {
+                            if root.research-summary != "": Text {
                                 min-width: 0px;
-                                text: root.summary;
+                                text: root.research-summary;
                                 wrap: word-wrap;
                                 vertical-stretch: 0;
                             }
-                            HorizontalBox {
+                            if root.can-open-study: HorizontalBox {
                                 padding: 0px;
                                 vertical-stretch: 0;
-                                if root.can-open-study: Button {
+
+                                Button {
                                     text: Terms.action-open-study-source;
                                     horizontal-stretch: 0;
                                     triggered => { root.open-study(); }
-                                }
-                                Button {
-                                    text: Terms.action-full-research-details-dialog;
-                                    horizontal-stretch: 0;
-                                    triggered => { root.show-research(); }
                                 }
 
                                 Rectangle {
                                     horizontal-stretch: 1;
                                 }
                             }
+                        }
+
+                        if root.reference-error != "": Text {
+                            text: root.reference-error;
+                            accessible-role: text;
+                            accessible-live-region: assertive;
+                            min-width: 0px;
+                            wrap: word-wrap;
+                            vertical-stretch: 0;
                         }
 
                         Section {

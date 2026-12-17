@@ -21,6 +21,8 @@ public static class NativeQaWindow {
     [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint pid);
     [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr hwnd);
     [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern int GetWindowText(IntPtr hwnd, System.Text.StringBuilder text, int maximum);
+    [DllImport("user32.dll")] private static extern IntPtr GetDlgItem(IntPtr hwnd, int id);
+    [DllImport("user32.dll")] private static extern IntPtr SendMessageW(IntPtr hwnd, uint message, IntPtr wparam, IntPtr lparam);
     private delegate bool EnumWindow(IntPtr hwnd, IntPtr parameter);
     [DllImport("user32.dll")] private static extern bool EnumWindows(EnumWindow callback, IntPtr parameter);
     public static IntPtr[] HandlesFor(uint processId) {
@@ -37,6 +39,14 @@ public static class NativeQaWindow {
         var title = new System.Text.StringBuilder(2048);
         GetWindowText(hwnd, title, title.Capacity);
         return title.ToString();
+    }
+    public static bool ClickDialogOpen(IntPtr dialog) {
+        const int IDOK = 1;
+        const uint BM_CLICK = 0x00F5;
+        var button = GetDlgItem(dialog, IDOK);
+        if (button == IntPtr.Zero) return false;
+        SendMessageW(button, BM_CLICK, IntPtr.Zero, IntPtr.Zero);
+        return true;
     }
 }
 '@
@@ -144,19 +154,22 @@ try {
     foreach ($name in @($openRecipe,'Workbench')) { Wait-Native "operation provider $name" { Find-Named $window $name } | Out-Null }
     Invoke-Native (Find-Named $window 'Workbench')
     Wait-Native 'Workbench New sound provider' { Find-Named $window 'New sound' } | Out-Null
-    $notesCondition = [System.Windows.Automation.PropertyCondition]::new($uia::NameProperty,'Custom recipe notes')
-    $notes = Wait-Native 'multiline notes UIA provider' { $window.FindFirst($scope,$notesCondition) }
+    $notesCondition = [System.Windows.Automation.AndCondition]::new(
+        [System.Windows.Automation.PropertyCondition]::new($uia::NameProperty,'Sound notes'),
+        [System.Windows.Automation.PropertyCondition]::new($uia::ControlTypeProperty,[System.Windows.Automation.ControlType]::Edit))
     $title = Wait-Native 'visible title keyboard starting point' { Find-Named $window 'Sound title' }
     $title.SetFocus()
     Wait-Native 'actual title keyboard focus' { $title.Current.HasKeyboardFocus } | Out-Null
     # Use native Tab traversal, whose production focus path scrolls clipped fields.
-    # Slint does not advertise a ScrollItem UIA pattern for these fields.
+    # Slint can omit a clipped field from the UIA tree until it scrolls into view.
+    $notes = $null
     for ($attempt=0; $attempt -lt 80; $attempt++) {
         Native-Keys '{TAB}'
         Start-Sleep -Milliseconds 50
-        if ($notes.Current.HasKeyboardFocus) { break }
+        $notes = $window.FindFirst($scope,$notesCondition)
+        if ($null -ne $notes -and $notes.Current.HasKeyboardFocus) { break }
     }
-    Wait-Native 'actual visible multiline keyboard focus' { $notes.Current.HasKeyboardFocus -and -not $notes.Current.IsOffscreen } | Out-Null
+    Wait-Native 'actual visible multiline keyboard focus' { $null -ne $notes -and $notes.Current.HasKeyboardFocus -and -not $notes.Current.IsOffscreen } | Out-Null
     Native-Text "first native line`nsecond native line"
     Write-Host 'Native witness: multiline keys delivered; reading actual provider text'
     Wait-Native 'native multiline text input' { (Read-NativeValue $notes).Replace("`r",'') -eq "first native line`nsecond native line" } | Out-Null
@@ -169,7 +182,8 @@ try {
     Write-Host 'Native witness: public SDK caret/endpoints/empty and full exact selection verified'
     $cli = Join-Path ([IO.Path]::GetDirectoryName($Binary)) 'auditorylab.exe'
     if (-not (Test-Path $cli)) { throw 'Required production CLI sibling is unavailable' }
-    Wait-Native 'save enabled with literal notes' { Find-Named $window 'Save sound' $false } | Out-Null
+    # The toolbar may be clipped while notes have focus. Verify the shortcut
+    # by its persisted result while keeping the editor in place.
     Native-Keys '^s'
     $firstSave = Wait-Native 'native Ctrl+S persisted literal notes' {
         Read-SavedRecord $cli $env:AUDITORYLAB_LIBRARY_DIR "first native line`nsecond native line" $null
@@ -178,7 +192,6 @@ try {
     Native-Keys '^a'
     Native-Keys '{BACKSPACE}'
     Wait-Native 'cleared multiline field' { (Read-NativeValue $notes) -eq '' } | Out-Null
-    Wait-Native 'save enabled after clearing notes' { Find-Named $window 'Save sound' $false } | Out-Null
     Native-Keys '^s'
     $clearedSave = Wait-Native 'native Ctrl+S updated same record with empty notes' {
         Read-SavedRecord $cli $env:AUDITORYLAB_LIBRARY_DIR '' $firstSave
@@ -208,12 +221,11 @@ try {
             Wait-Native 'actual File name keyboard focus' {
                 $location.Current.HasKeyboardFocus -and $location.Current.ProcessId -eq $process.Id
             } | Out-Null
-            Native-Keys '^a'
-            Native-Text $Fixture
+            $location.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue($Fixture)
             Wait-Native 'native File name received the exact fixture path' {
                 $location.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).Current.Value -eq $Fixture
             } | Out-Null
-            Invoke-Native (Find-Named $dialog 'Open')
+            if (-not [NativeQaWindow]::ClickDialogOpen([IntPtr]$dialog.Current.NativeWindowHandle)) { throw 'Native file dialog has no Open command control' }
         }
         Wait-Native 'native chooser closed and application recovered' {
             try { return -not $dialog.Current.IsEnabled -or $dialog.Current.IsOffscreen } catch [System.Windows.Automation.ElementNotAvailableException] { return $true }

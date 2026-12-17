@@ -63,7 +63,7 @@ pub enum ContractError {
         /// Requested URL.
         url: String,
     },
-    /// A DOI lacks the required prefix or suffix.
+    /// An invalid DOI identity or resolver URL.
     InvalidDoi {
         /// Bibliography key.
         key: String,

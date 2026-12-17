@@ -429,23 +429,22 @@ pub fn editor_view(view: &auditorylab_app::workspace::EditorView) -> EditorText 
             )
         }),
         based_on: based_on.map_or_else(String::new, |p| {
-            let about = crate::recipe::snapshot_about(p);
-            format!(
-                "Based on “{}” · {}\n{}\nResearch findings describe the source recipe.",
-                p.title(),
-                about
-                    .as_ref()
-                    .and_then(|a| a.research.as_ref())
-                    .and_then(|a| a.citation.as_deref())
-                    .unwrap_or("source recipe"),
-                about
-                    .as_ref()
-                    .and_then(|a| a
-                        .summary
-                        .as_deref()
-                        .or_else(|| a.research.as_ref().and_then(|r| r.summary.as_deref())))
-                    .unwrap_or("")
-            )
+            use std::fmt::Write as _;
+            let mut context = format!("Based on “{}”", p.title());
+            if let Some(research) = crate::recipe::research(p.recipe()) {
+                let _ = write!(
+                    context,
+                    "\n{}",
+                    auditorylab_core::vocabulary::SOURCE_RESEARCH_NOTE
+                );
+                for detail in [research.summary, research.citation].into_iter().flatten() {
+                    let _ = write!(context, "\n{detail}");
+                }
+            }
+            if let Some(note) = crate::recipe::ancestor_research_note(p.recipe()) {
+                let _ = write!(context, "\n{note}");
+            }
+            context
         }),
         retained_warning: retained_warning(
             view.pending,
@@ -667,10 +666,10 @@ pub struct LibraryText {
     pub studied: String,
     /// Duration and fade.
     pub timing: String,
-    /// Plain-language summary.
-    pub summary: String,
-    /// Research and validated facts at the export rate.
-    pub details: String,
+    /// The recipe's own sound notes.
+    pub notes: String,
+    /// Findings and limitations of the current reference condition.
+    pub research_summary: String,
     /// The study link, when it is a web address.
     pub study_url: String,
 }
@@ -709,16 +708,24 @@ pub fn library_view(data: &auditorylab_app::workspace::LibraryView) -> LibraryTe
             ownership: String::new(),
             studied: String::new(),
             timing: String::new(),
-            summary: String::new(),
-            details: String::new(),
+            notes: String::new(),
+            research_summary: String::new(),
             study_url: String::new(),
         };
     };
-    let about = crate::recipe::snapshot_about(snapshot);
+    let research = crate::recipe::research(snapshot.recipe());
     let ownership = data
         .selected
         .and_then(|index| data.rows.get(index))
-        .map_or_default(|row| crate::library::row(row, data.sort).collection);
+        .and_then(|row| match row {
+            auditorylab_app::workspace::LibraryRowView::Entry {
+                entry,
+                requires_read,
+                ..
+            } => Some(crate::library::entry_collection(entry, *requires_read)),
+            _ => None,
+        })
+        .unwrap_or_default();
     LibraryText {
         heading,
         title: snapshot.title(),
@@ -731,9 +738,8 @@ pub fn library_view(data: &auditorylab_app::workspace::LibraryView) -> LibraryTe
         structure: snapshot
             .at(rate)
             .map_or_else(|e| e.explain(), |s| crate::rendition_brief(&(s))),
-        studied: about
+        studied: research
             .as_ref()
-            .and_then(|a| a.research.as_ref())
             .and_then(|a| a.studied_for.clone())
             .unwrap_or_default(),
         timing: format!(
@@ -747,21 +753,16 @@ pub fn library_view(data: &auditorylab_app::workspace::LibraryView) -> LibraryTe
                 snapshot.recipe().timing().fade_seconds.get()
             )
         ),
-        summary: about
-            .as_ref()
-            .and_then(|a| {
-                a.summary
-                    .clone()
-                    .or_else(|| a.research.as_ref().and_then(|r| r.summary.clone()))
-            })
+        notes: snapshot
+            .recipe()
+            .description()
+            .and_then(|description| description.notes.clone())
             .unwrap_or_default(),
-        details: crate::snapshot_details_at(snapshot, rate),
-        study_url: about
+        research_summary: research
             .as_ref()
-            .and_then(|a| a.research.as_ref())
-            .and_then(|a| a.source_url.clone())
-            .filter(|url| url.starts_with("https://") || url.starts_with("http://"))
+            .and_then(|r| r.summary.clone())
             .unwrap_or_default(),
+        study_url: research.and_then(|r| r.source_url).unwrap_or_default(),
     }
 }
 pub(crate) fn removed_component(

@@ -1,13 +1,14 @@
 //! Workspace commands and path-independent action callbacks.
 use super::{
     ComponentHandle, Duration, MainWindow, Rc, SlintAdapter, View, Weak, Windows, Workspace,
-    library, open_web, present_details, read_only,
+    library, open_trusted_target, present_details, read_only,
 };
 use auditorylab_app::device_check::{DeviceAnswer, DeviceTest};
 use auditorylab_app::workspace::{
-    AudioCommand, Command, EditorCommand, FileCommand, LibraryCommand, Navigation, OutputCommand,
+    AudioCommand, Command, EditorCommand, FileCommand, LibraryCommand, OutputCommand,
 };
 use auditorylab_app::workspace::{DeviceCheckCommand, FilterInput, QueryFacet};
+use slint::{ModelRc, VecModel};
 
 macro_rules! on {
         ($adapter:expr, $ui:expr, $setter:ident, |$a:ident $(, $arg:ident)*| $body:expr) => {{
@@ -49,10 +50,10 @@ pub(super) fn install_application_actions(adapter: &Rc<SlintAdapter>, windows: &
 
 pub(super) fn install_actions(adapter: &Rc<SlintAdapter>, ui: &MainWindow) {
     install_learning_actions(adapter, ui);
-    on!(adapter, ui, on_select, |a, address| {
-        if let Some(entry) = library::entry_handle(&address) {
-            a.command(|w| w.apply(Command::Library(LibraryCommand::Select(entry))));
-        }
+    let weak = Rc::downgrade(adapter);
+    ui.on_select(move |address| {
+        weak.upgrade()
+            .is_some_and(|a| a.select_library_row(&address))
     });
     on!(adapter, ui, on_collection_filter, |a, scope, sort| {
         if let (Some(scope), Some(sort)) = (
@@ -191,6 +192,7 @@ fn install_library_filters(adapter: &Rc<SlintAdapter>, ui: &MainWindow) {
 }
 
 fn install_library_actions(adapter: &Rc<SlintAdapter>, ui: &MainWindow) {
+    ui.set_library_details_accessible_id(library::DETAILS_PANE_ID.into());
     on!(adapter, ui, on_edit_saved, |a, address| {
         if let Some(entry) = library::entry_handle(&address) {
             a.command(|w| w.apply(Command::Library(LibraryCommand::EditEntry(entry))));
@@ -229,16 +231,8 @@ fn install_library_actions(adapter: &Rc<SlintAdapter>, ui: &MainWindow) {
             }
         }
     );
-    on!(adapter, ui, on_navigate_library, |a, direction| a.command(
-        |w| w.apply(Command::Library(LibraryCommand::Navigate(
-            match direction {
-                -2 => Navigation::First,
-                -1 => Navigation::Previous,
-                2 => Navigation::Last,
-                _ => Navigation::Next,
-            }
-        )))
-    ));
+    on!(adapter, ui, on_navigate_library, |a, direction| a
+        .navigate_library_rows(direction));
     on!(adapter, ui, on_search, |a, query| a.command(|w| w.apply(
         Command::Library(LibraryCommand::Search(query.to_string()))
     )));
@@ -325,10 +319,20 @@ fn install_workbench_actions(adapter: &Rc<SlintAdapter>, ui: &MainWindow) {
     on!(adapter, ui, on_export_recipe, |a| a.command(
         |w| w.apply(Command::File(FileCommand::ExportRecipe))
     ));
-    on!(adapter, ui, on_close_open_file, |a, address| {
-        if let Some(entry) = library::entry_handle(&address) {
-            a.command(|w| w.apply(Command::Library(LibraryCommand::CloseEntry(entry))));
-        }
+    let weak = Rc::downgrade(adapter);
+    ui.on_close_open_file(move |address| {
+        let Some((adapter, entry)) = weak.upgrade().zip(library::entry_handle(&address)) else {
+            return false;
+        };
+        adapter
+            .command(|w| w.apply(Command::Library(LibraryCommand::CloseEntry(entry))))
+            .is_some_and(|result| result.is_ok())
+    });
+    let main = ui.as_weak();
+    ui.on_library_window_active(move || {
+        main.upgrade().is_some_and(|ui| {
+            slint::private_unstable_api::re_exports::WindowInner::from_pub(ui.window()).active()
+        })
     });
     on!(adapter, ui, on_export_wav, |a| a
         .command(|w| w.apply(Command::File(FileCommand::ExportWav))));
@@ -343,8 +347,10 @@ fn install_workbench_actions(adapter: &Rc<SlintAdapter>, ui: &MainWindow) {
     on!(adapter, ui, on_based_on_source, |a| a.command(
         |w| w.apply(Command::Editor(EditorCommand::ShowBasedOnSource))
     ));
-    on!(adapter, ui, on_open_guide, |_a| super::open_web(
-        &auditorylab_app::identity::BUILD_IDENTITY.document_url("docs/desktop.md")
+    on!(adapter, ui, on_open_guide, |_a| open_trusted_target(
+        auditorylab_app::identity::BUILD_IDENTITY
+            .document_url("docs/desktop.md")
+            .as_ref()
     ));
 }
 
@@ -377,11 +383,13 @@ fn install_text_edit_actions(adapter: &Rc<SlintAdapter>, ui: &MainWindow) {
 
 fn install_detail_actions(adapter: &Rc<SlintAdapter>, ui: &MainWindow) {
     on!(adapter, ui, on_open_study, |a| {
-        let url = a.workspace.borrow_mut().as_mut().map(|w| {
-            auditorylab_presentation::workspace::library_view(&w.library_view()).study_url
-        });
-        if let Some(url) = url.filter(|url| !url.is_empty()) {
-            open_web(&url);
+        let view = a.workspace.borrow().as_ref().map(Workspace::library_view);
+        if let (Some(ui), Some(view)) = (a.main.upgrade(), view)
+            && let Some(snapshot) = view.snapshot.as_ref()
+            && let Some(locator) =
+                auditorylab_presentation::recipe::primary_locator(snapshot.recipe())
+        {
+            ui.set_reference_error(a.open_reference(&locator, ui.window()));
         }
     });
     on!(adapter, ui, on_show_diagnostics, |a| {
@@ -389,23 +397,35 @@ fn install_detail_actions(adapter: &Rc<SlintAdapter>, ui: &MainWindow) {
             a.show_diagnostics(&ui);
         }
     });
-    on!(adapter, ui, on_show_research, |a| {
-        let library = a
-            .workspace
-            .borrow()
-            .as_ref()
-            .map(|w| auditorylab_presentation::workspace::library_view(&w.library_view()));
-        if let (Some(window), Some(ui), Some(library)) =
-            (a.details.upgrade(), a.main.upgrade(), library)
+    on!(adapter, ui, on_show_recipe_details, |a| {
+        let view = a.workspace.borrow().as_ref().map(Workspace::library_view);
+        if let (Some(window), Some(ui), Some(view)) = (a.details.upgrade(), a.main.upgrade(), view)
+            && let Some(snapshot) = view.snapshot.as_ref()
         {
             window.set_heading(
                 crate::terms::Caption::sound_details(&auditorylab_presentation::display_scalar(
-                    &(library.title),
+                    &snapshot.title(),
                 ))
                 .into(),
             );
             window.set_can_refresh(false);
-            window.set_content(read_only(&library.details));
+            window.set_reference_error(slint::SharedString::default());
+            window.set_content(read_only(&auditorylab_presentation::snapshot_details_at(
+                snapshot, view.rate,
+            )));
+            window.set_citations(ModelRc::new(VecModel::from(
+                auditorylab_presentation::recipe::citations(snapshot.recipe())
+                    .into_iter()
+                    .filter_map(|citation| {
+                        let locator = citation.locator?;
+                        Some(crate::generated::CitationAction {
+                            label: read_only(&citation.action_label),
+                            citation: read_only(&citation.text),
+                            url: locator.as_str().into(),
+                        })
+                    })
+                    .collect::<Vec<_>>(),
+            )));
             present_details(&window, &ui);
         }
     });
@@ -465,7 +485,7 @@ fn install_learning_actions(adapter: &Rc<SlintAdapter>, ui: &MainWindow) {
         if let Ok(index) = usize::try_from(index)
             && let Some(source) = auditorylab_app::learning::LearningSource::ALL.get(index)
         {
-            open_web(source.url());
+            open_trusted_target(source.url().as_ref());
         }
     });
     on!(adapter, ui, on_select_learning_band, |a, index| {

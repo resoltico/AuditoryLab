@@ -64,7 +64,19 @@ pub fn contract_error(error: &ContractError) -> String {
             format!("source {key} URL {url} requires a host and no whitespace/control characters")
         }
         ContractError::InvalidDoi { key, doi } => {
-            format!("source {key} DOI {doi} must begin with 10. and include a nonempty suffix")
+            if doi.chars().any(char::is_control) {
+                format!(
+                    "source {key} DOI contains a control character. Remove it and reopen the recipe."
+                )
+            } else if doi.contains("://") {
+                format!(
+                    "source {key} requires a doi.org HTTP(S) resolver URL with a DOI path, no credentials and the default port"
+                )
+            } else {
+                format!(
+                    "source {key} DOI {doi} must begin with 10. and include a nonempty suffix without whitespace"
+                )
+            }
         }
         ContractError::DanglingReference { owner, key } => match owner {
             ReferenceOwner::Evidence(index) => {

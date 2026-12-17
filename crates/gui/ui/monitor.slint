@@ -4,6 +4,7 @@ import { ViewCaptions } from "view-captions.slint";
 import { Actions } from "actions.slint";
 import { Button } from "button.slint";
 import { Terms } from "vocabulary.slint";
+import { CitationAction } from "models.slint";
 import {
     ScrollView,
     VerticalBox,
@@ -437,9 +438,12 @@ export component DetailsWindow inherits Window {
     in property <string> heading;
     title: root.heading;
     in property <string> content;
+    in property <[CitationAction]> citations;
+    in property <string> reference-error;
     in property <bool> can-refresh;
     public function focus-close() { close.ensure-visible(ScrollBehavior.instant); close.focus(); }
     callback refresh-content();
+    callback open-citation(int);
     preferred-width: 750px;
     preferred-height: 600px;
     min-width: 500px;
@@ -463,6 +467,36 @@ export component DetailsWindow inherits Window {
                 text: root.content;
                 read-only: true;
                 accessible-label: root.heading;
+            }
+
+            if root.citations.length > 0: citation-scroll := ScrollView {
+                height: min(max(112px, root.ui-size * 6), citation-actions.preferred-height);
+                vertical-stretch: 0;
+
+                citation-actions := VerticalBox {
+                    width: citation-scroll.visible-width;
+                    padding: 0px;
+
+                    Text {
+                        text: Terms.caption-references;
+                        font-weight: 700;
+                    }
+
+                    for citation[index] in root.citations: Button {
+                        text: citation.label;
+                        accessible-description: citation.citation;
+                        triggered => { root.open-citation(index); }
+                    }
+                }
+            }
+
+            if root.reference-error != "": Text {
+                text: root.reference-error;
+                accessible-role: text;
+                accessible-live-region: assertive;
+                min-width: 0px;
+                wrap: word-wrap;
+                vertical-stretch: 0;
             }
 
             if root.can-refresh: Button {

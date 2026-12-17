@@ -47,15 +47,25 @@ static int inspect(HWND window, bool full_selection) {
     VARIANT label;
     VariantInit(&label);
     label.vt = VT_BSTR;
-    label.bstrVal = SysAllocString(L"Custom recipe notes");
+    label.bstrVal = SysAllocString(L"Sound notes");
     if (!label.bstrVal) return 1;
     ComPtr<IUIAutomationCondition> condition;
     const HRESULT condition_result = automation->CreatePropertyCondition(UIA_NamePropertyId,
         label, condition.GetAddressOf());
     VariantClear(&label);
     if (!checked("CreatePropertyCondition", condition_result) || !condition.Get()) return 1;
+    VARIANT type;
+    VariantInit(&type);
+    type.vt = VT_I4;
+    type.lVal = UIA_EditControlTypeId;
+    ComPtr<IUIAutomationCondition> edit;
+    if (!checked("CreateEditCondition", automation->CreatePropertyCondition(UIA_ControlTypePropertyId,
+            type, edit.GetAddressOf())) || !edit.Get()) return 1;
+    ComPtr<IUIAutomationCondition> named_edit;
+    if (!checked("CreateAndCondition", automation->CreateAndCondition(condition.Get(), edit.Get(),
+            named_edit.GetAddressOf())) || !named_edit.Get()) return 1;
     ComPtr<IUIAutomationElement> notes;
-    if (!checked("FindFirst", root_element->FindFirst(TreeScope_Descendants, condition.Get(),
+    if (!checked("FindFirst", root_element->FindFirst(TreeScope_Descendants, named_edit.Get(),
             notes.GetAddressOf())) || !notes.Get()) return 1;
     ComPtr<IUIAutomationTextPattern> pattern;
     if (!checked("GetCurrentPatternAs", notes->GetCurrentPatternAs(UIA_TextPatternId,

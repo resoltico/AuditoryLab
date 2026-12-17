@@ -113,6 +113,8 @@ add `--revision FULL_COMMIT` only for archives built from that committed source.
 The release workflow supplies its checked-out commit automatically. Staging
 refuses existing installer/checksum files. Run the packaging and parity tests
 with `PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s install -p '*_test.py'`.
+The same-directory, hard-link and symlink refusals are separate tests. On Windows,
+the symlink fixture skips only if creating the link fails with WinError 1314.
 
 The self-contained scripts in [install/](install/) share the reviewed
 [PDFConcat](https://github.com/resoltico/pdfconcat/tree/main/install) engine with

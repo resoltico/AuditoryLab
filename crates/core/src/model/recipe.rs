@@ -244,13 +244,7 @@ impl Recipe {
     }
     fn normalize_sources(&mut self) {
         for source in &mut self.content.sources {
-            if let Some(doi) = source
-                .doi
-                .as_deref()
-                .and_then(crate::provenance::normalize_doi)
-            {
-                source.doi = Some(doi);
-            }
+            source.normalize_doi();
         }
     }
     /// Check portable structure without target compilation, rendering or I/O.

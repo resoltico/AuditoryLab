@@ -151,23 +151,21 @@ pub const UNTITLED_SOUND: &str = "Untitled sound";
 pub fn copy_title(title: &str) -> String {
     format!("{title} (edited)")
 }
-/// Attribution content persisted into an independent copy.
+/// Preserve the source's authored notes in the lineage. Use neutral attribution
+/// when there is no nonblank note to retain.
 #[must_use]
 pub fn copy_note(recipe: &crate::Recipe) -> String {
     recipe
         .description()
         .and_then(|description| description.notes.as_deref())
-        .filter(|notes| !notes.is_empty())
-        .map_or_else(
-            || "Attributed copy; source findings concern the ancestor, not this sound.".into(),
-            |notes| {
-                format!(
-                    "Attributed copy; source findings concern the ancestor, not this \
-            sound. Ancestor notes: {notes}"
-                )
-            },
-        )
+        .filter(|note| !note.trim().is_empty())
+        .unwrap_or("Independent copy of the source recipe.")
+        .into()
 }
+/// Qualification for findings recorded with ancestor scope.
+pub const ANCESTOR_RESEARCH_NOTE: &str = "Research findings describe the ancestor, not this sound.";
+/// Qualification for current-condition findings shown from a copy's source snapshot.
+pub const SOURCE_RESEARCH_NOTE: &str = "Reference-condition findings describe the source recipe.";
 /// The absence of authored amplitude modulation.
 pub const NO_MODULATION: Term = Term {
     label: "None",

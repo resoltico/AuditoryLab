@@ -183,7 +183,7 @@ export component MainWindow inherits Window {
         overridden:root.motion-overridden
     };
     callback show-diagnostics();
-    callback show-research();
+    callback show-recipe-details();
     callback hold-changed();
     callback follow-motion();
     in property <string> waveform-caption;
@@ -223,16 +223,17 @@ export component MainWindow inherits Window {
     public function close-query-details() { dialogs.close-query-details(); }
     public function open-library-filters() { dialogs.open-library-filters(); }
     public function close-library-filters() { dialogs.close-library-filters(); }
-    in-out property <int> selected: 0;
     in property <string> sound-title;
     in property <string> studied;
     in property <bool> can-open-study;
+    in property <string> reference-error;
     callback open-study();
     in property <string> recipe-timing;
     in property <[string]> export-rates;
-    in property <string> summary;
+    in property <string> sound-notes;
+    in property <string> research-summary;
     in property <string> structure;
-    in property <string> details;
+    in property <bool> can-show-recipe-details;
     in property <string> guidance;
     in property <string> status;
     in property <string> operation-summary;
@@ -394,9 +395,10 @@ export component MainWindow inherits Window {
         root.library-wide = self.width >= root.ui-size * 90;
         root.update-monitor-layout();
     }
-    callback select(EntryAddress);
+    callback select(EntryAddress) -> bool;
     callback navigate-library(int);
-    in-out property <string> focused-library-key;
+    in property <string> selected-library-row;
+    in-out property <string> focused-library-row;
     in property <EntryAddress> library-entry;
     in property <string> library-key;
     in property <string> library-token;
@@ -460,7 +462,12 @@ export component MainWindow inherits Window {
     callback preview-selected();
     callback export-wav();
     callback export-recipe();
-    callback close-open-file(EntryAddress);
+    callback close-open-file(EntryAddress) -> bool;
+    callback library-window-active() -> bool;
+    in property <string> library-details-accessible-id;
+    public function prepare-library-results-restoration() {
+        library-page.prepare-results-restoration();
+    }
     callback edit-shortcut(EditShortcut);
     callback edit-redo();
     callback open-guide();
@@ -821,11 +828,13 @@ export component MainWindow inherits Window {
                 can-manage-library: root.can-manage-library;
                 can-new: root.can-new;
                 can-open-study: root.can-open-study;
+                reference-error: root.reference-error;
                 can-preview: root.can-preview;
                 can-request-trash: root.can-request-trash;
                 catalog: root.catalog;
                 clear-applied-filters() => { root.clear-applied-filters(); }
-                close-open-file(arg0) => { root.close-open-file(arg0); }
+                close-open-file(arg0) => { return root.close-open-file(arg0); }
+                library-window-active() => { return root.library-window-active(); }
                 collection-choice <=> root.collection-choice;
                 collection-filter(arg0, arg1) => { root.collection-filter(arg0, arg1); }
                 collection-labels: root.collection-labels;
@@ -836,7 +845,7 @@ export component MainWindow inherits Window {
                 export-recipe() => { root.export-recipe(); }
                 export-wav() => { root.export-wav(); }
                 file-activity: root.file-activity;
-                focused-library-key <=> root.focused-library-key;
+                focused-library-row <=> root.focused-library-row;
                 has-results: root.has-results;
                 library-action(arg0, arg1, arg2) => { root.library-action(arg0, arg1, arg2); }
                 library-alert: root.library-alert;
@@ -844,6 +853,7 @@ export component MainWindow inherits Window {
                 library-dates: root.library-dates;
                 library-dates-utc: root.library-dates-utc;
                 library-detail <=> root.library-detail;
+                details-accessible-id: root.library-details-accessible-id;
                 library-empty-message: root.library-empty-message;
                 library-filters-active: root.library-filters-active;
                 library-entry: root.library-entry;
@@ -880,16 +890,18 @@ export component MainWindow inherits Window {
                 resize-library-pane(arg0) => { root.resize-library-pane(arg0); }
                 rhythm-filter(arg0, arg1) => { root.rhythm-filter(arg0, arg1); }
                 search(arg0) => { root.search(arg0); }
-                select(arg0) => { root.select(arg0); }
-                selected <=> root.selected;
-                show-research() => { root.show-research(); }
+                select(arg0) => { return root.select(arg0); }
+                selected-library-row: root.selected-library-row;
+                show-recipe-details() => { root.show-recipe-details(); }
                 sidebar-width <=> root.sidebar-width;
                 sort-choice <=> root.sort-choice;
                 sort-labels: root.sort-labels;
                 sound-title: root.sound-title;
                 structure: root.structure;
                 studied: root.studied;
-                summary: root.summary;
+                sound-notes: root.sound-notes;
+                research-summary: root.research-summary;
+                can-show-recipe-details: root.can-show-recipe-details;
                 tab-index: root.tab-index;
                 ui-size: root.ui-size;
             }

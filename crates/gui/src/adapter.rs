@@ -56,6 +56,11 @@ const ACTIVE_TICK: Duration = Duration::from_millis(50);
 /// What the workspace asks of the platform: dialogs, file panels and the
 /// answer to a close request. Answers return through [`SlintAdapter::respond`].
 pub(crate) trait Shell {
+    fn open_web(
+        &self,
+        locator: &auditorylab_app::core::provenance::HttpLocator,
+        parent: &slint::Window,
+    ) -> std::io::Result<()>;
     /// Ask whether to save, discard or keep unsaved changes.
     fn ask_unsaved(&self, adapter: &Rc<SlintAdapter>, prompt: PromptId);
     /// Confirm permanent deletion of an exact identity.
@@ -150,7 +155,8 @@ pub(crate) struct SlintAdapter {
     entries: RefCell<Vec<ComponentEntry>>,
     catalog: Rc<VecModel<CatalogRow>>,
     library: RefCell<Option<Arc<auditorylab_app::workspace::LibraryView>>>,
-    entry_handles: RefCell<Option<ModelRc<i32>>>,
+    entry_handles: RefCell<Option<Rc<library::EntryHandles>>>,
+    selected_library_row: RefCell<SharedString>,
     choices: RefCell<
         Vec<(
             auditorylab_app::workspace::QueryFacet,
@@ -223,6 +229,7 @@ impl SlintAdapter {
             catalog: Rc::new(VecModel::default()),
             library: RefCell::new(None),
             entry_handles: RefCell::new(None),
+            selected_library_row: RefCell::default(),
             choices: RefCell::new(Vec::new()),
             control_choices: RefCell::new(Vec::new()),
             lanes: Rc::new(VecModel::default()),
@@ -297,7 +304,16 @@ impl SlintAdapter {
         if let Some(main) = self.main.upgrade() {
             use slint::winit_030::{EventResult, WinitWindowAccessor, winit};
             let weak = Rc::downgrade(self);
-            main.window().on_winit_window_event(move |_, event| {
+            #[cfg(target_os = "windows")]
+            let mut placed = false;
+            main.window().on_winit_window_event(move |window, event| {
+                #[cfg(not(target_os = "windows"))]
+                let _ = window;
+                #[cfg(target_os = "windows")]
+                if !placed && matches!(event, winit::event::WindowEvent::RedrawRequested) {
+                    placed = true;
+                    crate::window_placement::fit_startup(window);
+                }
                 if let Some(adapter) = weak.upgrade() {
                     adapter.main_window_event(event);
                 }
@@ -515,6 +531,7 @@ impl SlintAdapter {
                 }
                 self.updating.set(updating);
             }
+            Effect::LibraryRemovalCommitted { key } => self.prepare_library_removal_handoff(&key),
             // Focus only after projection has made the successful destination
             // visible and installed its current document/field bindings.
             Effect::ShowView(view) => return Some(view),
@@ -805,6 +822,8 @@ impl SlintAdapter {
         };
         window.set_heading(crate::terms::Caption::AudioSnapshot.label().into());
         window.set_can_refresh(true);
+        window.set_citations(ModelRc::default());
+        window.set_reference_error(SharedString::default());
         window.set_content(
             auditorylab_presentation::workspace::desktop_diagnostics_text(
                 &(auditorylab_presentation::DesktopDiagnostics {
@@ -897,6 +916,8 @@ fn present_details<C: ComponentHandle + 'static>(window: &DetailsWindow, parent:
         return;
     }
     details_parent::bind(window, parent);
+    #[cfg(target_os = "windows")]
+    crate::window_placement::fit_details(window.window(), parent.window());
     // show() is a no-op for an already-shown modeless reader. This is an
     // explicit user request, unlike automatic monitor reflow.
 
@@ -918,18 +939,8 @@ pub(crate) fn hide_monitor_window(
     Ok(())
 }
 
-fn open_web(url: &str) {
-    #[cfg(target_os = "macos")]
-    let mut command = std::process::Command::new("open");
-    #[cfg(target_os = "windows")]
-    let mut command = {
-        let mut c = std::process::Command::new("rundll32");
-        c.arg("url.dll,FileProtocolHandler");
-        c
-    };
-    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
-    let mut command = std::process::Command::new("xdg-open");
-    if let Err(error) = command.arg(url).spawn() {
+fn open_trusted_target(target: &std::ffi::OsStr) {
+    if let Err(error) = crate::open_target::open(target, None) {
         eprintln!(
             "{}",
             crate::native_text::InterfaceOperation::OpenLink.failure(error)
@@ -938,6 +949,21 @@ fn open_web(url: &str) {
 }
 
 impl SlintAdapter {
+    fn open_reference(
+        &self,
+        locator: &auditorylab_app::core::provenance::HttpLocator,
+        parent: &slint::Window,
+    ) -> SharedString {
+        self.shell
+            .open_web(locator, parent)
+            .err()
+            .map_or_else(SharedString::default, |error| {
+                crate::native_text::InterfaceOperation::OpenLink
+                    .failure(error)
+                    .into()
+            })
+    }
+
     fn sync_audio_controls(&self, ui: &MainWindow) {
         let audio = ui.get_playback_busy();
         let controls = self.dialog_open.get() && audio && !cfg!(target_os = "macos");

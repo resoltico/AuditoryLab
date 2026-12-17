@@ -58,6 +58,42 @@ fn input(path: &Path, title: &str) -> auditorylab_app::core::Recipe {
     recipe
 }
 #[test]
+fn describe_separates_membership_and_leaves_other_descriptions_without_it() {
+    let temp = dir();
+    let root = temp.path().join("library");
+    let file = temp.path().join("recipe.toml");
+    let recipe = input(&file, "Membership layout");
+    let path = file.to_str().unwrap();
+    let key = format!("user:{}", recipe.document().id);
+    assert!(cli(&root, &["library", "init"]).status.success());
+    assert!(
+        cli(&root, &["library", "add", "--file", path])
+            .status
+            .success()
+    );
+
+    let describe = |args: &[&str]| {
+        let output = cli(&root, args);
+        assert!(output.status.success(), "{output:?}");
+        String::from_utf8(output.stdout)
+            .unwrap()
+            .replace("\r\n", "\n")
+    };
+    let managed = describe(&["describe", &key]);
+    let (audio, membership) = managed.split_once("\n\nAdded here: ").unwrap();
+    assert!(audio.contains("Description at") && audio.ends_with("dBFS"));
+    assert!(membership.contains("\nVersion token: "));
+    for text in [
+        describe(&["describe", "--file", path]),
+        describe(&["describe", "builtin:ioannou-2015-binaural-40-hz"]),
+    ] {
+        assert!(text.contains("Description at"));
+        assert!(!text.contains("Added here:"));
+        assert!(text.ends_with("dBFS\n"));
+    }
+}
+
+#[test]
 fn root_precedence_path_and_builtin_only_reads_never_initialize() {
     let temp = dir();
     let flag = temp.path().join("flag");

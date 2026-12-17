@@ -49,8 +49,7 @@ chrome! {
         ApplyFilters => ("action-apply-filters", "Apply filters"),
         PreviewWaveform => ("action-preview-waveform", "Preview waveform"),
         OpenStudySource => ("action-open-study-source", "Open study source"),
-        FullResearchDetailsDialog => ("action-full-research-details-dialog", "Full research and \
-            recipe details…"),
+        RecipeDetailsDialog => ("action-recipe-details-dialog", "Recipe details…"),
         ExportSettings => ("action-export-settings", "Export settings"),
         ShowCopiedFromSnapshotInLibrary => ("action-show-copied-from-snapshot-in-library", "Show \
             copied-from snapshot in Library"),
@@ -125,7 +124,6 @@ chrome! {
         RecordingFormat => ("caption-recording-format", "Format"),
         RecordingMeasurements => ("caption-recording-measurements", "Measurements"),
         AudioSnapshot => ("caption-audio-snapshot", "Audio and task details · snapshot"),
-        NoticesPathError => ("caption-notices-path-error", "Cannot open a non-UTF8 notices path."),
         CalendarRangeError => ("caption-calendar-range-error", "Invalid calendar range. Use \
             ordered YYYY-MM-DD dates with a unique local midnight; prior filters \
             retained."),
@@ -164,7 +162,7 @@ chrome! {
         ChooseComponent => ("caption-choose-component", "Start with"),
         AddComponent => ("caption-add-component", "Add a component"),
         DocumentLocation => ("caption-document-location", "Location"),
-        CustomRecipeNotes => ("caption-custom-recipe-notes", "Custom recipe notes"),
+        References => ("caption-references", "References"),
         SavedAudioHelp => ("caption-saved-audio-help", "Live playback continues until Stop. These \
             settings affect saved recipes and WAV export."),
         OutputMonitorHeight => ("caption-output-monitor-height", "Output monitor height"),

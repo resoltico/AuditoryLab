@@ -25,6 +25,14 @@ fn answer(
 }
 
 impl Shell for NativeShell {
+    fn open_web(
+        &self,
+        locator: &auditorylab_app::core::provenance::HttpLocator,
+        parent: &slint::Window,
+    ) -> std::io::Result<()> {
+        crate::open_target::open(locator.as_str().as_ref(), Some(parent))
+    }
+
     fn ask_purge(&self, adapter: &Rc<SlintAdapter>, prompt: PromptId, key: String, title: String) {
         let Some(ui) = adapter.main_window() else {
             adapter.respond(prompt, PromptAnswer::Cancel);

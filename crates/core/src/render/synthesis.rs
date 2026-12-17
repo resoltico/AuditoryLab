@@ -196,14 +196,20 @@ impl Pulse {
     /// Frames since the onset of period `k`, which contains frame `n`.
     #[inline]
     fn local_in(self, n: u64, k: u64) -> u64 {
-        let onset = if k == 0 {
-            0
-        } else {
-            let numerator = (u128::from(k) * u128::from(self.fs)) << self.shift;
-            u64::try_from(numerator.div_ceil(u128::from(self.mantissa)))
-                .unwrap_or_else(|_| unreachable!("onset precedes the bounded frame"))
-        };
-        n - onset
+        n - self.onset(k)
+    }
+
+    fn onset(self, period: u64) -> u64 {
+        let numerator = u128::from(period) * u128::from(self.fs);
+        if period == 0 {
+            return 0;
+        }
+        // A live cursor can look ahead beyond the rendering horizon.
+        if self.shift >= 128 || self.shift > numerator.leading_zeros() {
+            return u64::MAX;
+        }
+        u64::try_from((numerator << self.shift).div_ceil(u128::from(self.mantissa)))
+            .unwrap_or(u64::MAX)
     }
     #[inline(always)]
     #[expect(
@@ -239,10 +245,47 @@ impl Pulse {
         } else {
             (self.frames - 1 - local, self.fall_frames)
         };
-        (1.0 - libm::cos(
-            core::f64::consts::PI * crate::conversion::frames_to_f64(index)
-                / crate::conversion::frames_to_f64(length),
-        )) / 2.0
+        raised_cosine(index, length)
+    }
+}
+
+#[inline]
+fn raised_cosine(index: u64, length: u64) -> f64 {
+    (1.0 - libm::cos(
+        core::f64::consts::PI * crate::conversion::frames_to_f64(index)
+            / crate::conversion::frames_to_f64(length),
+    )) / 2.0
+}
+
+/// Cache exact onsets for a live pulse. A closed modulator can cause the
+/// caller to skip frames, so locate the containing period on a cache miss.
+#[derive(Debug, Default, Clone, Copy)]
+pub(crate) struct PulseCursor {
+    onset: u64,
+    next: u64,
+}
+
+impl PulseCursor {
+    #[inline]
+    pub(crate) fn sample(&mut self, pulse: Pulse, frame: u64) -> f64 {
+        if frame >= self.next {
+            let period = pulse.periods(frame);
+            self.onset = pulse.onset(period);
+            self.next = pulse.onset(period + 1);
+        }
+        let local = frame - self.onset;
+        if local >= pulse.frames {
+            0.0
+        } else if local < pulse.rise_frames {
+            raised_cosine(local, pulse.rise_frames)
+        } else {
+            let remaining = pulse.frames - 1 - local;
+            if remaining < pulse.fall_frames {
+                raised_cosine(remaining, pulse.fall_frames)
+            } else {
+                1.0
+            }
+        }
     }
 }
 #[cfg(test)]
@@ -393,6 +436,44 @@ impl GeneratorLane {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn live_pulse_cursor_matches_seekable_samples_across_periods_and_skips() {
+        use crate::{Finite, PulseShape, PulseSpec, PulseWidth};
+        for fs in [44_100, 768_000] {
+            for hz in [f64::MIN_POSITIVE, 0.5, 37.3, 1_000.7] {
+                for shape in [
+                    PulseShape::Rectangular {},
+                    PulseShape::RaisedCosine {
+                        rise_seconds: Finite::new(0.000_1).unwrap(),
+                        fall_seconds: Finite::new(0.000_15).unwrap(),
+                    },
+                ] {
+                    let pulse = pulse_spec(
+                        PulseSpec {
+                            rate_hz: Finite::new(hz).unwrap(),
+                            width: PulseWidth::Duration {
+                                seconds: Finite::new(0.000_4).unwrap(),
+                            },
+                            shape,
+                        },
+                        fs,
+                    )
+                    .unwrap();
+                    let mut cursor = PulseCursor::default();
+                    for frame in (0..15_000)
+                        .chain(1_500_000..1_505_000)
+                        .chain(crate::Signal::MAX_FRAMES - 5000..crate::Signal::MAX_FRAMES)
+                    {
+                        assert_eq!(
+                            cursor.sample(pulse, frame).to_bits(),
+                            pulse.sample(frame).to_bits()
+                        );
+                    }
+                }
+            }
+        }
+    }
 
     /// The series stays within two binary64 units of portable libm across
     /// every quadrant and its boundaries, and the axis phases are exact. The

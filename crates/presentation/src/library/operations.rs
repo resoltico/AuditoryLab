@@ -108,18 +108,23 @@ pub fn listing_description(listing: &auditorylab_app::services::Listing) -> Stri
     if listing.groups().is_empty() {
         return listing.entries().iter().map(row).collect();
     }
+    let entries = listing
+        .entries()
+        .iter()
+        .map(|entry| (&entry.key, entry))
+        .collect::<std::collections::HashMap<_, _>>();
     let mut text = String::new();
-    for (index, group) in listing.groups().iter().enumerate() {
+    for (index, (group, caption)) in super::group_captions(listing.groups()).enumerate() {
         if index > 0 {
             text.push('\n');
         }
         let _ = writeln!(
             text,
             "{}",
-            crate::display_scalar(&crate::library::group_heading(group))
+            crate::display_scalar(&super::group_heading(group, &caption))
         );
         for key in &group.keys {
-            if let Some(entry) = listing.entries().iter().find(|e| &e.key == key) {
+            if let Some(entry) = entries.get(key) {
                 text.push_str(&row(entry));
             }
         }

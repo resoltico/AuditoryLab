@@ -66,6 +66,12 @@ Every pulse table requires `rate_hz`, a nested `width` and a nested `shape`. Wid
 
 HTTP(S) bibliography locators require an explicit `http://` or `https://` authority and a usable host. Whitespace and control characters are refused before URL parsing. Valid credentials, ports, IPv6 and Unicode hosts follow the `url` parser's syntax. Accepted text is stored verbatim, including case and percent escapes; validation performs no network request. DOI handling is independent.
 
+An explicit source `url` takes precedence over a generated DOI resolver link. Schema 5 strips DOI prefixes from the saved identity, so an existing percent triplet in a DOI-only record keeps its resolver interpretation. Supply an explicit source URL if the intended DOI contains a literal sequence such as `%23`. Its URL path must encode the percent as `%25`.
+
+When a `doi` contains a pasted `doi.org` resolver URL with a query or fragment, import takes the DOI identity from the path. The default HTTP or HTTPS port may be written explicitly. If the source has no explicit `url`, import retains the full locator and protects any DOI path segments a browser would otherwise remove. The query and fragment keep their original spelling. A supplied `url` is used verbatim. Pasted resolver URLs can use the escaped path separators Auditory Lab generates. Literal control characters in DOI input cause an actionable recipe error.
+
+In a bare DOI or `doi:` form, `?` and `#` remain part of the identifier. Old schema-5 records that already stored those characters without a resolver wrapper keep their saved interpretation. To repair an old record that meant a resolver URL, enter the DOI identity and full URL in their separate fields. A previously saved `url` retains precedence, including a locator inferred by an earlier release.
+
 ### Dates, evidence and ancestry
 
 Timestamps use years 0001–9999, uppercase `T`/`Z`, explicit `Z` or a numeric offset, seconds 00–59 and at most nine fractional digits. Missing zones, `-00:00` and leap seconds are rejected. Instants serialize as UTC with nine fractional digits. Filesystem times and study years do not supply missing recipe dates.
@@ -120,7 +126,9 @@ Nominal classification reads authored settings without a sample rate. Its comple
 
 Reference intervals are Delta `[0.1,4)`, Theta `[4,8)`, Alpha `[8,13]`, Beta `(13,30]`, Gamma `(30,80]` Hz. Other positive rhythmic rates lie outside these bands. See the [catalog convention](catalog.md#nominal-rhythm-references).
 
-Repeated facet values are alternatives. Band/method correlation uses one descriptor. Study/population/role correlation uses one current evidence record. Ancestor-only evidence does not match a current study. `--study` accepts a DOI or source key; `key:NAME` explicitly selects a local key.
+Repeated facet values are alternatives. Band/method correlation uses one descriptor. Study/population/role correlation uses one current evidence record. Ancestor-only evidence does not match a current study.
+
+`--study` and the Library study filter accept a DOI, a doi.org resolver URL, or a source key. A DOI-shaped or URL-shaped selector matches only the recorded DOI. Surrounding whitespace and ASCII case are ignored for DOI selectors. Resolver URLs match on their DOI path, including Auditory Lab's escaped slashes and dots. Invalid DOI or URL selectors return `query.study`. Ordinary keys match exactly. Use `key:NAME` to select a local key that looks like a DOI or URL.
 
 Unknown dates fail bounded filters and sort last in either direction. Date sorts default descending; other explicit sorts default ascending. Ties use normalized title, then stable key ascending. Groups reference unique flat entries; repeated group memberships do not increase the unique count.
 
@@ -177,6 +185,12 @@ Every schema-4 envelope contains `output_schema_version` and `operation`. Privat
 The [diagnostic contract](#diagnostic-codes) applies to nominal diagnostics, rate-validation diagnostics, declared-history warnings and publication warnings. Inspection exposes generator lanes under `voices`; authored components remain in recipe TOML. Pulse facts retain requested width mode/quantity and shape, resolved window/edge frames, and rate. Pair facts retain signed requested and resolved differences; unresolved pair checks have no resolved difference. Digital routes use `route`, and peak diagnostics name a `channel`.
 
 Entries identify key, collection, title, portable document identity, duration, dates, content token, directory-owned Trash state, nominal facts, evidence and validation. Unknown dates/values use null. Discovery validation is `not_checked`.
+
+Study grouping and sorting use the same DOI identity as study filters. Equivalent DOI spellings share one group with a canonical `study:<doi>` key. A current source without a DOI has a `study-local:<entry-key>:<source-key>` group scoped to its recipe entry. For example, `study-local:external:2:shared-label` uses that invocation's external entry ID. DOI groups precede local studies in ascending Study sort. Entries without a current study sort last.
+
+When recipes in a DOI group use conflicting study labels, the heading uses the canonical DOI. Local study headings include the recipe title. Duplicate titles are disambiguated by the document ID, or by the entry key when the document ID also repeats.
+
+If different groups still have the same displayed caption, each receives its group ID as a qualifier. The comparison uses NFC and ignores U+200B zero-width spaces. The listing may add a number if an authored caption already uses equivalent qualified text. Group IDs and memberships are independent of captions.
 
 Nominal descriptors contain `owner`, `method`, `hz` and optional `band` membership. Expanded owners use `{"component":N,"lane":"primary"}` or `secondary`. Each nominal descriptor identifies its generator lane and structural method. Transition roles belong to generated observations, not nominal JSON descriptors. Display labels are separate from serialized keys; method group captions use the same owning vocabulary labels as the other views. `groups[].label` is a human display caption rendered by the shared library presentation owner, independently of the group key and membership.
 

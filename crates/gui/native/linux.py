@@ -66,12 +66,12 @@ def visible(node):
         return False
 
 
-def named(root, name, require_showing=True):
+def named(root, name, require_showing=True, role=None):
     # Native provider nodes can retire between a child enumeration and its
     # property read when the actual UI changes. Re-scan within the deadline.
     for node in nodes(root):
         try:
-            if node.name == name and (not require_showing or visible(node)):
+            if node.name == name and (role is None or node.getRole() == role) and (not require_showing or visible(node)):
                 return node
         except (GLib.Error, RuntimeError):
             continue
@@ -282,7 +282,7 @@ def main():
                 wait_for("operation names on recreated surface", lambda: named(app, "Workbench"))
             activate(named(app, "Workbench"))
             wait_for("Workbench New sound provider", lambda: named(app, "New sound"))
-            notes = wait_for("multiline OS text provider", lambda: named(app, "Custom recipe notes", require_showing=False))
+            notes = wait_for("multiline OS text provider", lambda: named(app, "Sound notes", require_showing=False, role=pyatspi.ROLE_ENTRY))
             title = wait_for("visible title keyboard starting point", lambda: named(app, "Sound title"))
             if not title.queryComponent().grabFocus():
                 raise RuntimeError("title OS-provider focus refused")

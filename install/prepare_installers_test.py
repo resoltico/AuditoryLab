@@ -40,19 +40,40 @@ class PrepareInstallersTest(unittest.TestCase):
                 prepare_installers.prepare(self.source, self.output, revision)
         self.assertFalse(self.output.exists())
 
-    def test_output_cannot_overwrite_sources(self):
+    def assert_sources_unchanged(self):
+        self.assertEqual({path.name: path.read_bytes() for path in self.source.iterdir()}, self.original)
+
+    def test_same_directory_is_refused(self):
         with self.assertRaises(ValueError):
             prepare_installers.prepare(self.source, self.source, "a" * 40)
+        self.assert_sources_unchanged()
+        self.assertCountEqual(self.root.iterdir(), [self.source])
+
+    def test_hard_link_is_refused(self):
         self.output.mkdir()
-        (self.output / "install.sh").symlink_to(self.source / "install.sh")
+        alias = self.output / "install.sh"
+        os.link(self.source / "install.sh", alias)
         with self.assertRaises(ValueError):
             prepare_installers.prepare(self.source, self.output, "a" * 40)
-        self.assertEqual((self.source / "install.sh").read_bytes(), self.original["install.sh"])
-        (self.output / "install.sh").unlink()
-        os.link(self.source / "install.sh", self.output / "install.sh")
+        self.assert_sources_unchanged()
+        self.assertCountEqual(self.output.iterdir(), [alias])
+        self.assertTrue(alias.samefile(self.source / "install.sh"))
+
+    def test_symlink_is_refused(self):
+        self.output.mkdir()
+        alias = self.output / "install.sh"
+        try:
+            alias.symlink_to(self.source / "install.sh")
+        except OSError as error:
+            if os.name == "nt" and getattr(error, "winerror", None) == 1314:
+                self.skipTest("Windows file symlink creation requires a privilege unavailable in this session (WinError 1314)")
+            raise
         with self.assertRaises(ValueError):
             prepare_installers.prepare(self.source, self.output, "a" * 40)
-        self.assertEqual((self.source / "install.sh").read_bytes(), self.original["install.sh"])
+        self.assert_sources_unchanged()
+        self.assertCountEqual(self.output.iterdir(), [alias])
+        self.assertTrue(alias.is_symlink())
+        self.assertEqual(Path(os.readlink(alias)), self.source / "install.sh")
 
     def test_missing_or_duplicate_marker_refuses_partial_staging(self):
         for contents in (b"no revision", self.original["install.ps1"] * 2):

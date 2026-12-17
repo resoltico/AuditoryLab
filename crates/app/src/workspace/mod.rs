@@ -164,6 +164,11 @@ pub enum Effect {
     },
     /// Discard staged filter inputs after an explicit app-owned query reset.
     ResetLibraryInputs,
+    /// A matching file task committed a change that can remove a Library row.
+    LibraryRemovalCommitted {
+        /// Identity of the affected recipe.
+        key: crate::document::origin::LibraryKey,
+    },
     /// Show another view.
     ShowView(View),
     /// A deliberate departure from learning may be remembered by the frontend.
@@ -1001,6 +1006,21 @@ impl Workspace {
             },
         };
         let conclusion = status.conclusion(conclusion);
+        if let FileStatus::Library(LibraryStatus::Written {
+            kind:
+                crate::services::library::MutationKind::Trash
+                | crate::services::library::MutationKind::Restore
+                | crate::services::library::MutationKind::Purge,
+            key,
+            status:
+                crate::services::library::MutationStatus::Published
+                | crate::services::library::MutationStatus::PublishedWithWarning,
+            ..
+        }) = &status
+        {
+            self.effects
+                .push(Effect::LibraryRemovalCommitted { key: key.clone() });
+        }
         if let FileKind::Managed(job) = &task.kind
             && job.background_read()
         {

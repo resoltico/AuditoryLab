@@ -13,6 +13,7 @@ mod native_application;
 #[cfg(debug_assertions)]
 mod native_qualification;
 mod native_text;
+mod open_target;
 mod preference_wake;
 mod scope;
 #[expect(
@@ -25,6 +26,8 @@ mod terms;
 mod test_platform;
 
 mod typography;
+#[cfg(target_os = "windows")]
+mod window_placement;
 
 #[expect(
     unreachable_pub,

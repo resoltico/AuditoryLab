@@ -60,7 +60,7 @@ pub(super) struct QueryArgs {
     /// How the rhythm is made (any of them); with --band, both must describe the same rhythm.
     #[arg(long,value_parser=parse_choice::<lab::core::rhythm::Method>)]
     method: Vec<lab::core::rhythm::Method>,
-    /// Study DOI or source key of the sound's own study.
+    /// Study DOI, DOI resolver URL or source key of the sound's own study.
     #[arg(long)]
     study: Vec<String>,
     /// The sound's role in its study.
@@ -141,8 +141,8 @@ impl QueryArgs {
             direction: self.direction,
             group_by: self.group_by,
         };
-        query.validate()?;
         if self.format == ListFormat::Ids && query.group_by != GroupBy::None {
+            query.validate()?;
             return Err(usage(CommandProblem::GroupedIds.message()));
         }
         Ok((query, self.format))
@@ -353,6 +353,7 @@ pub(super) fn resolve(source: Source, context: &LibraryContext) -> Result<Resolv
 pub(super) fn list(args: ListArgs, context: &LibraryContext) -> Result<u8> {
     let (query, format) = args.query.query(args.collection.scope())?;
     if format == ListFormat::Ids && !args.files.is_empty() {
+        query.validate()?;
         return Err(usage(CommandProblem::TemporaryIds.message()));
     }
     let listing = lab::services::list(
@@ -430,16 +431,13 @@ pub(super) fn describe(resolved: &Resolved, format: ReadFormat) -> Result<()> {
         let extra = auditorylab_presentation::library::entry_summary_membership_description(
             resolved.summary(),
         );
-        output(
-            format!(
-                "{}{}\n",
-                prose(&auditorylab_presentation::recipe_description(
-                    &(description)
-                )),
-                prose(&extra)
-            )
-            .as_bytes(),
-        )?;
+        let mut text = prose(&auditorylab_presentation::recipe_description(&description));
+        if !extra.is_empty() {
+            text.push_str("\n\n");
+            text.push_str(&prose(&extra));
+        }
+        text.push('\n');
+        output(text.as_bytes())?;
     }
     Ok(())
 }
