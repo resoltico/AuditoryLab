@@ -205,11 +205,14 @@ impl Pulse {
             return 0;
         }
         // A live cursor can look ahead beyond the rendering horizon.
-        if self.shift >= 128 || self.shift > numerator.leading_zeros() {
+        // checked_shl checks the shift count, so also check for discarded bits.
+        let Some(scaled) = numerator
+            .checked_shl(self.shift)
+            .filter(|&scaled| scaled >> self.shift == numerator)
+        else {
             return u64::MAX;
-        }
-        u64::try_from((numerator << self.shift).div_ceil(u128::from(self.mantissa)))
-            .unwrap_or(u64::MAX)
+        };
+        u64::try_from(scaled.div_ceil(u128::from(self.mantissa))).unwrap_or(u64::MAX)
     }
     #[inline(always)]
     #[expect(
@@ -436,6 +439,19 @@ impl GeneratorLane {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn pulse_onset_saturates_past_the_frame_number_range() {
+        let finite = pulse(0.001, 2_f64.powi(-48), 48_000).unwrap();
+        assert_eq!(finite.onset(1), 48_000_u64 << 48);
+        assert_eq!(finite.onset(2), u64::MAX);
+
+        for rate in [2_f64.powi(-70), f64::MIN_POSITIVE] {
+            let slow = pulse(0.001, rate, 48_000).unwrap();
+            assert_eq!(slow.onset(0), 0);
+            assert_eq!(slow.onset(1), u64::MAX);
+        }
+    }
 
     #[test]
     fn live_pulse_cursor_caches_until_the_next_onset() {
