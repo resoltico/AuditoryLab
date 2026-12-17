@@ -135,6 +135,7 @@ jobs:
           name: corresponding-source
           path: target/auditorylab-*-source.tar.gz
           if-no-files-found: error
+          retention-days: ${{ inputs.release && 30 || 0 }}
           compression-level: 0
       - name: Cache cargo-deny
         id: deny-cache
@@ -201,6 +202,7 @@ jobs:
           name: macos-icons-${{ github.sha }}
           path: target/macos-icons/*
           if-no-files-found: error
+          retention-days: ${{ inputs.release && 30 || 0 }}
   matrix:
     if: github.event_name != 'schedule'
     runs-on: ubuntu-24.04
@@ -344,15 +346,16 @@ jobs:
           fi
           cargo xtask dist "${args[@]}"
       - name: Stage checksum-bound CLI installers
+        if: "!inputs.release"
         run: python3 install/prepare-test-release.py target/dist
       - name: Qualify native Unix CLI install, update and uninstall
-        if: runner.os != 'Windows'
+        if: "!inputs.release && runner.os != 'Windows'"
         run: bash install/install_test.sh "$PWD/target/dist"
       - name: Qualify translated macOS shell selection
-        if: runner.os == 'macOS' && runner.arch == 'ARM64'
+        if: "!inputs.release && runner.os == 'macOS' && runner.arch == 'ARM64'"
         run: arch -x86_64 /bin/bash install/install_test.sh "$PWD/target/dist"
       - name: Qualify Windows CLI install, update and uninstall
-        if: runner.os == 'Windows'
+        if: "!inputs.release && runner.os == 'Windows'"
         shell: pwsh
         run: |
           ./install/install_test.ps1 -Dist "$PWD/target/dist"
@@ -365,6 +368,7 @@ jobs:
             target/dist/*.tar.gz
             target/dist/*.zip
           if-no-files-found: error
+          retention-days: ${{ inputs.release && 30 || 0 }}
           compression-level: 0
   package-macos:
     needs: [matrix, icons]
@@ -434,15 +438,16 @@ jobs:
           fi
           cargo xtask dist "${args[@]}"
       - name: Stage checksum-bound CLI installers
+        if: "!inputs.release"
         run: python3 install/prepare-test-release.py target/dist
       - name: Qualify native Unix CLI install, update and uninstall
-        if: runner.os != 'Windows'
+        if: "!inputs.release && runner.os != 'Windows'"
         run: bash install/install_test.sh "$PWD/target/dist"
       - name: Qualify translated macOS shell selection
-        if: runner.os == 'macOS' && runner.arch == 'ARM64'
+        if: "!inputs.release && runner.os == 'macOS' && runner.arch == 'ARM64'"
         run: arch -x86_64 /bin/bash install/install_test.sh "$PWD/target/dist"
       - name: Qualify Windows CLI install, update and uninstall
-        if: runner.os == 'Windows'
+        if: "!inputs.release && runner.os == 'Windows'"
         shell: pwsh
         run: |
           ./install/install_test.ps1 -Dist "$PWD/target/dist"
@@ -455,6 +460,7 @@ jobs:
             target/dist/*.tar.gz
             target/dist/*.zip
           if-no-files-found: error
+          retention-days: ${{ inputs.release && 30 || 0 }}
           compression-level: 0
   mutation:
     name: mutation (${{ matrix.source }}, ${{ matrix.shard }})
