@@ -77,7 +77,21 @@ Slint is selected under its offered GPL-3.0-only alternative, which can combine 
 
 ## Publication and recovery
 
+For a runner assignment or artifact download failure, re-run the specific
+job in the original Release run. The job uses the original source revision.
+Release distributions, icons, source and the attested verification bundle
+are retained for 30 days. Release packaging runs archive and host smoke checks
+before upload. The release installer jobs then qualify the assembled artifacts,
+so an installer failure can be retried independently of packaging. Download
+digest failures stop the job, and checksum and provenance verification still
+gate publication.
+
 The publishing job downloads the verified bytes and rechecks their checksums. It checks that main still names the checked commit, creates a draft release, compares uploaded digests with the built bytes, then publishes. It never replaces published tags or assets.
+
+After publication, the public installer smoke job checks the published shell
+installer against `SHA256SUMS`, installs the release on Linux, runs the installed
+CLI by full path, and uninstalls with download commands blocked. If the check
+fails, inspect the published assets and job output before deciding how to recover.
 
 If publication stops at a draft, inspect the failed step and its logs and compare every uploaded digest and source commit. Resolve recovery of that draft explicitly; a failed job alone does not establish whether server-side publication occurred. Changed published bytes need a new version.
 
