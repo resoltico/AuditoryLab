@@ -29,7 +29,7 @@ chrono = { version = "0.4", default-features = false, features = ["alloc"] }
 uuid = { version = "1", default-features = false }
 getrandom = "0.4"
 serde_json = "1"
-sha2 = "0.11.1"
+sha2 = "0.11.3"
 rtrb = "=0.4.1"
 triple_buffer = "=9.0.1"
 unicode-normalization = "0.1.26"
@@ -37,14 +37,13 @@ allocation-counter = "0.8.1"
 auditorylab-app = { path = "crates/app" }
 auditorylab-core = { path = "crates/core" }
 cpal = "0.18.2"
-ctrlc = { version = "3.5.2", features = ["termination"] }
-# Keep portable arithmetic even when GUI transitive dependencies enable `arch`.
-# libm's maintained override disables architecture intrinsics after feature unification.
+ctrlc = { version = "3.5.4", features = ["termination"] }
+# libm's `force-soft-floats` keeps arithmetic portable even when GUI dependencies enable `arch`.
 libm = { version = "0.2.16", default-features = false, features = ["force-soft-floats"] }
 proptest = { version = "1.12.0", default-features = false, features = ["std"] }
-serde = { version = "1.0.229", default-features = false, features = ["alloc", "derive"] }
+serde = { version = "1.0.230", default-features = false, features = ["alloc", "derive"] }
 tempfile = "3.27.0"
-toml = { version = "1.2.0", default-features = false, features = ["parse", "serde", "display"] }
+toml = { version = "1.2.3", default-features = false, features = ["parse", "serde", "display"] }
 waveadapter = "0.3.1"
 winapi-util = "0.1.11"
 # Slint requires compat-1-18; the language edition is selected independently in build.rs.
@@ -61,7 +60,7 @@ rfd = { version = "0.18.0", default-features = false, features = [
 
 clap = { version = "4", features = ["derive", "string"] }
 textwrap = { version = "0.16", default-features = false, features = ["unicode-width", "terminal_size"] }
-zip = { version = "9.6.0", default-features = false, features = ["deflate"] }
+zip = { version = "9.9.0", default-features = false, features = ["deflate"] }
 tar = "0.4"
 flate2 = "1"
 

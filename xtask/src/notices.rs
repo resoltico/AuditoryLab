@@ -75,7 +75,7 @@ pub(crate) fn assemble(
         .collect::<Result<_>>()?;
     if &actual != expected {
         return Err(format!(
-            "notice dependency mismatch; absent from notices: {:?}; absent from metadata: {:?}",
+            "The selected Cargo tree and cargo-about disagree. Only in the Cargo tree {:?}. Only in cargo-about {:?}.",
             expected.difference(&actual).collect::<Vec<_>>(),
             actual.difference(expected).collect::<Vec<_>>()
         )
@@ -225,7 +225,7 @@ mod tests {
             )
             .unwrap_err()
             .to_string()
-            .contains("absent from metadata")
+            .contains("Only in cargo-about [\"extra\"]")
         );
         let (about, mut metadata) = fixtures();
         metadata["resolve"]["nodes"][0]["deps"] =
@@ -243,7 +243,9 @@ mod tests {
                 "1.99.0",
                 false
             )
-            .is_err()
+            .unwrap_err()
+            .to_string()
+            .contains("Only in the Cargo tree [\"missing\"]")
         );
     }
     #[test]
