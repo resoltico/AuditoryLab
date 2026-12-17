@@ -1027,7 +1027,7 @@ mod tests {
     }
 
     #[test]
-    fn sixteen_voices_changing_kind_use_every_slot_within_full_scale() {
+    fn sixteen_voices_changing_kind_use_every_slot_without_allocating() {
         let tones: Vec<ComponentForm> = (0..16)
             .map(|i| tone(200.0 + 50.0 * f64::from(i), -24.1, ChannelRouting::Both))
             .collect();
@@ -1036,7 +1036,11 @@ mod tests {
         engine.set(&crate::test_support::target(rate(), &numbered(&tones)).unwrap());
         render(&mut engine, 2_000);
         engine.set(&crate::test_support::target(rate(), &numbered(&pulses)).unwrap());
-        render(&mut engine, 1);
+        let mut frame = [[0.0; 2]];
+        let allocations = allocation_counter::measure(|| {
+            assert_eq!(engine.render(&mut frame), 1);
+        });
+        assert_eq!((allocations.count_total, allocations.bytes_total), (0, 0));
         assert_eq!(engine.live_slots(), 32);
         for frame in render(&mut engine, 2_000) {
             assert!(frame.iter().all(|s| s.abs() <= 1.0));

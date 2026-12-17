@@ -438,6 +438,17 @@ mod tests {
     use super::*;
 
     #[test]
+    fn live_pulse_cursor_caches_until_the_next_onset() {
+        let pulse = pulse(0.001, 100.0, 48_000).unwrap();
+        let mut cursor = PulseCursor::default();
+        // A 100 Hz pulse at 48 kHz starts every 480 frames.
+        for (frame, next_onset) in [(0, 480), (479, 480), (480, 960), (1_500, 1_920)] {
+            cursor.sample(pulse, frame);
+            assert_eq!(cursor.next, next_onset, "frame {frame}");
+        }
+    }
+
+    #[test]
     fn live_pulse_cursor_matches_seekable_samples_across_periods_and_skips() {
         use crate::{Finite, PulseShape, PulseSpec, PulseWidth};
         for fs in [44_100, 768_000] {
