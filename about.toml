@@ -1,6 +1,5 @@
 # cargo-about configuration for per-product THIRD-PARTY-NOTICES.txt.
-# `cargo xtask dist` runs: cargo about generate --format json -c about.toml -m crates/<product>/Cargo.toml --target <triple>
-# and formats THIRD-PARTY-NOTICES.txt itself.
+# xtask generates and formats the notices from the locked product graph.
 accepted = [
     "AGPL-3.0-only",
     "0BSD",
@@ -10,13 +9,11 @@ accepted = [
     "BSD-3-Clause",
     "BSL-1.0",
     "CC0-1.0",
-    "CDLA-Permissive-2.0",
     "ISC",
     "GPL-3.0-only",
     "MIT",
     "MIT-0",
     "MPL-2.0",
-    "OFL-1.1",
     "Unicode-3.0",
     "Unlicense",
     "Zlib",
@@ -29,6 +26,6 @@ targets = [
     "x86_64-pc-windows-msvc",
     "aarch64-pc-windows-msvc",
 ]
-# Resolve the full build graph; xtask checks it, then emits only normal/proc-macro dependency notices.
+# Resolve the full build graph. xtask checks it and emits runtime dependency notices.
 ignore-build-dependencies = false
 ignore-dev-dependencies = true
