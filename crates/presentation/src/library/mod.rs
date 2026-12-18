@@ -1,17 +1,20 @@
 //! Shared collection rows, query descriptions and document-location wording.
 use crate::plural::Cardinal;
 use crate::workspace::{LibraryFacetText, LibraryRowText};
+use std::collections::HashMap;
 use std::fmt::Write as _;
 
 use crate::Explain;
 use crate::numbers::NumberStyle;
 use auditorylab_app::discovery::collection::CatalogQuery;
 use auditorylab_app::discovery::collection::EntrySummary;
+use auditorylab_app::discovery::collection::ResultGroup;
 use auditorylab_app::discovery::query::{CalendarField, RhythmState, Scope};
 use auditorylab_app::document::origin::LibraryKey;
 use auditorylab_app::document::recipe::RecipeSnapshot;
 use auditorylab_app::services::library::LibraryDiagnostic;
 use auditorylab_app::vocabulary::Status;
+use unicode_normalization::UnicodeNormalization;
 /// What an entry's current reference condition was studied for, or that it is a
 /// custom recipe without one; the same rule as its research details.
 #[must_use]
@@ -25,29 +28,33 @@ pub fn entry_studied_for(entry: &EntrySummary) -> String {
             |e| crate::recipe::studied_for(e.population_detail.as_deref(), e.population, e.role),
         )
 }
-/// Heading for one result group: its label and how many unique sounds it holds.
-#[must_use]
-pub fn group_heading(group: &auditorylab_app::discovery::collection::ResultGroup) -> String {
+/// Add the unique-sound count to a projected group caption.
+fn group_heading(group: &ResultGroup, label: &str) -> String {
     let count = group.keys.len();
-    let label = group_label(&group.label);
     match Cardinal::english(count) {
         Cardinal::One => format!("{label} · {count} unique sound"),
         Cardinal::Other => format!("{label} · {count} unique sounds"),
     }
 }
-/// Render a semantic row, without executing queries or selecting recipe ownership.
-pub fn row(
-    row: &auditorylab_app::workspace::LibraryRowView,
+/// Render Library rows together so visible and accessible group captions are unique.
+pub fn rows(
+    rows: &[auditorylab_app::workspace::LibraryRowView],
     sort: auditorylab_app::discovery::query::SortBy,
-) -> LibraryRowText {
+) -> impl Iterator<Item = LibraryRowText> + '_ {
     use auditorylab_app::workspace::LibraryRowView as Row;
-    match row {
+    let captions = group_captions(rows.iter().filter_map(|row| match row {
+        Row::Group(group) => Some(group),
+        _ => None,
+    }))
+    .map(|(group, caption)| (group.key.as_str(), caption))
+    .collect::<HashMap<_, _>>();
+    rows.iter().map(move |row| match row {
         Row::Entry {
             entry,
             requires_read,
             ..
         } => entry_row(entry, sort, *requires_read),
-        Row::Group(group) => heading_row(group_heading(group)),
+        Row::Group(group) => heading_row(group_heading(group, &captions[group.key.as_str()])),
         Row::Unreadable => {
             heading_row("Unreadable storage entries · not included in sound counts".into())
         }
@@ -56,7 +63,7 @@ pub fn row(
             problem.storage_id,
             crate::errors::library_diagnostic_message(problem)
         )),
-    }
+    })
 }
 fn entry_row(
     e: &EntrySummary,
@@ -98,20 +105,7 @@ fn entry_row(
             );
         }
     }
-    let collection = format!(
-        "{}{}",
-        match e.key {
-            LibraryKey::BuiltIn(_) => Scope::BuiltIn.label(),
-            LibraryKey::User(_) if e.trashed => Scope::Trash.label(),
-            LibraryKey::User(_) => Scope::User.label(),
-            LibraryKey::External(_) => "Open file · Temporary",
-        },
-        if requires_read {
-            " · Last observed · Needs review"
-        } else {
-            ""
-        }
-    );
+    let collection = entry_collection(e, requires_read);
     let title = crate::display_scalar(&(e.title));
     let summary = crate::analysis_summary(&(e.nominal));
     let duration = format!(
@@ -147,6 +141,23 @@ fn entry_row(
         dates,
     }
 }
+pub(crate) fn entry_collection(e: &EntrySummary, requires_read: bool) -> String {
+    format!(
+        "{}{}",
+        match e.key {
+            LibraryKey::BuiltIn(_) => Scope::BuiltIn.label(),
+            LibraryKey::User(_) if e.trashed => Scope::Trash.label(),
+            LibraryKey::User(_) => Scope::User.label(),
+            LibraryKey::External(_) => "Open file · Temporary",
+        },
+        if requires_read {
+            " · Last observed · Needs review"
+        } else {
+            ""
+        }
+    )
+}
+
 fn heading_row(text: String) -> LibraryRowText {
     LibraryRowText {
         key: String::new(),
@@ -583,9 +594,56 @@ pub fn workspace_document_location_label(
     document_location(d.problem, d.detached, d.external, d.managed).0
 }
 
-/// Label for a virtual group membership, independent of its result keys.
-#[must_use]
-pub fn group_label(label: &auditorylab_app::discovery::collection::GroupLabel) -> String {
+/// Resolve caption collisions against the whole listing, including authored
+/// text that already resembles a generated qualifier.
+pub(super) fn group_captions<'a>(
+    groups: impl IntoIterator<Item = &'a ResultGroup>,
+) -> impl Iterator<Item = (&'a ResultGroup, String)> {
+    use std::collections::hash_map::Entry;
+    let mut reserved = HashMap::new();
+    let mut captions = Vec::new();
+    for group in groups {
+        let caption = group_label(&group.label);
+        let rendered = caption_key(&caption);
+        *reserved.entry(rendered.clone()).or_insert(0_usize) += 1;
+        captions.push((group, caption, rendered));
+    }
+    let mut collisions = captions
+        .iter_mut()
+        .filter(|(_, _, rendered)| reserved[rendered] > 1)
+        .collect::<Vec<_>>();
+    collisions.sort_unstable_by(|a, b| a.0.key.cmp(&b.0.key));
+    for (group, caption, _) in collisions {
+        // Quoting keeps a key containing punctuation distinct from the caption
+        // and from the numeric suffix used if an authored caption claims it.
+        let qualified = format!("{caption} · Group {:?}", group.key);
+        for variant in 1.. {
+            let candidate = if variant == 1 {
+                qualified.clone()
+            } else {
+                format!("{qualified} ({variant})")
+            };
+            if let Entry::Vacant(slot) = reserved.entry(caption_key(&candidate)) {
+                slot.insert(1);
+                *caption = candidate;
+                break;
+            }
+        }
+    }
+    captions
+        .into_iter()
+        .map(|(group, caption, _)| (group, caption))
+}
+
+fn caption_key(caption: &str) -> String {
+    crate::display_scalar(caption)
+        .chars()
+        .filter(|&character| character != '\u{200b}')
+        .nfc()
+        .collect()
+}
+
+fn group_label(label: &auditorylab_app::discovery::collection::GroupLabel) -> String {
     use auditorylab_app::discovery::collection::Collection;
     use auditorylab_app::discovery::collection::GroupLabel as L;
     match label {
@@ -593,12 +651,19 @@ pub fn group_label(label: &auditorylab_app::discovery::collection::GroupLabel) -
         L::State(state) => state.label().into(),
         L::Method(method) => method.label().into(),
         L::NoMethod => "No declared method".into(),
-        L::Study { identity, label } => match label.as_deref().map(str::trim) {
-            Some(label) if !label.is_empty() && label != identity => {
-                format!("{label} · {identity}")
+        L::Study { identity, label } => study_label(identity, label.as_deref()),
+        L::LocalStudy {
+            source,
+            label,
+            recipe_title,
+            recipe_identifier,
+        } => {
+            let source = study_label(source, label.as_deref());
+            match recipe_identifier {
+                Some(identifier) => format!("{source} · Recipe: {recipe_title} ({identifier})"),
+                None => format!("{source} · Recipe: {recipe_title}"),
             }
-            _ => identity.clone(),
-        },
+        }
         L::NoStudy => "No current study declaration".into(),
         L::Collection(collection) => match collection {
             Collection::BuiltIn => "Built-in",
@@ -606,6 +671,13 @@ pub fn group_label(label: &auditorylab_app::discovery::collection::GroupLabel) -
             Collection::External => "Open files",
         }
         .into(),
+    }
+}
+
+fn study_label(identity: &str, label: Option<&str>) -> String {
+    match label.map(str::trim) {
+        Some(label) if !label.is_empty() && label != identity => format!("{label} · {identity}"),
+        _ => identity.into(),
     }
 }
 

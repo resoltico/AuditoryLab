@@ -175,11 +175,22 @@ fn group_labels_preserve_human_captions_and_machine_identity() {
             "Author et al. 2020 · 10.1234/study",
         ),
         (
-            GroupLabel::Study {
-                identity: "local-key".into(),
+            GroupLabel::LocalStudy {
+                source: "local-key".into(),
                 label: Some("local-key".into()),
+                recipe_title: "A sound".into(),
+                recipe_identifier: None,
             },
-            "local-key",
+            "local-key · Recipe: A sound",
+        ),
+        (
+            GroupLabel::LocalStudy {
+                source: "local-key".into(),
+                label: Some("A study".into()),
+                recipe_title: "A sound".into(),
+                recipe_identifier: Some("external:2".into()),
+            },
+            "A study · local-key · Recipe: A sound (external:2)",
         ),
         (GroupLabel::NoStudy, "No current study declaration"),
         (GroupLabel::Collection(Collection::BuiltIn), "Built-in"),
@@ -191,9 +202,12 @@ fn group_labels_preserve_human_captions_and_machine_identity() {
             label,
             keys: Vec::new(),
         };
-        let value =
-            serde_json::to_value(auditorylab_presentation::report::GroupReport::from(&group))
-                .unwrap();
+        let report = auditorylab_presentation::report::GroupReport::from_groups(
+            std::slice::from_ref(&group),
+        )
+        .next()
+        .unwrap();
+        let value = serde_json::to_value(report).unwrap();
         assert_eq!(
             value,
             serde_json::json!({
@@ -201,6 +215,141 @@ fn group_labels_preserve_human_captions_and_machine_identity() {
                 "label": expected,
                 "keys": []
             })
+        );
+    }
+}
+
+#[test]
+fn group_captions_reserve_authored_labels_and_qualify_display_collisions() {
+    use auditorylab_app::discovery::collection::{GroupLabel, ResultGroup};
+    use auditorylab_app::discovery::query::SortBy;
+    use auditorylab_app::workspace::LibraryRowView;
+    use auditorylab_presentation::{library, report::GroupReport};
+    let study = |key: &str, source: &str, label: &str, title: &str| ResultGroup {
+        key: key.into(),
+        label: GroupLabel::LocalStudy {
+            source: source.into(),
+            label: Some(label.into()),
+            recipe_title: title.into(),
+            recipe_identifier: None,
+        },
+        keys: vec!["builtin:example".parse().unwrap()],
+    };
+    let mut groups = [
+        study("study-local:external:1:alpha", "alpha", "A", "Tone"),
+        study(
+            "study-local:external:1:A · alpha",
+            "A · alpha",
+            "A · alpha",
+            "Tone",
+        ),
+        study(
+            "study-local:external:2:alpha",
+            "alpha",
+            "A",
+            r#"Tone · Group "study-local:external:1:alpha""#,
+        ),
+        study(
+            "study-local:external:3:alpha",
+            "alpha",
+            "A",
+            r#"Tone · Group "study-local:external:1:alpha" (2)"#,
+        ),
+        study("study-local:external:4:alpha", "alpha", "A", "Solo"),
+        study("study-local:external:5:alpha", "alpha", "A", "Real\tTab"),
+        study("study-local:external:6:alpha", "alpha", "A", r"Real\tTab"),
+    ];
+    let expected = [
+        r#"A · alpha · Recipe: Tone · Group "study-local:external:1:alpha" (3)"#,
+        r#"A · alpha · Recipe: Tone · Group "study-local:external:1:A · alpha""#,
+        r#"A · alpha · Recipe: Tone · Group "study-local:external:1:alpha""#,
+        r#"A · alpha · Recipe: Tone · Group "study-local:external:1:alpha" (2)"#,
+        "A · alpha · Recipe: Solo",
+        "A · alpha · Recipe: Real\tTab · Group \"study-local:external:5:alpha\"",
+        r#"A · alpha · Recipe: Real\tTab · Group "study-local:external:6:alpha""#,
+    ];
+    for reverse in [false, true] {
+        let rows = groups
+            .iter()
+            .cloned()
+            .map(LibraryRowView::Group)
+            .collect::<Vec<_>>();
+        let labels = if reverse {
+            expected.into_iter().rev().collect::<Vec<_>>()
+        } else {
+            expected.to_vec()
+        };
+        for ((report, row), (group, label)) in GroupReport::from_groups(&groups)
+            .zip(library::rows(&rows, SortBy::Study))
+            .zip(groups.iter().zip(labels))
+        {
+            assert_eq!(report.key, group.key);
+            assert_eq!(report.keys, group.keys);
+            assert_eq!(report.label, label);
+            assert_eq!(row.text, format!("{label} · 1 unique sound"));
+        }
+        groups.reverse();
+    }
+}
+
+#[test]
+fn group_captions_apply_unicode_equivalence_to_authored_and_generated_text() {
+    use auditorylab_app::discovery::collection::{GroupLabel, ResultGroup};
+    use auditorylab_presentation::report::GroupReport;
+    let study = |key: &str, source: &str, title: &str| ResultGroup {
+        key: key.into(),
+        label: GroupLabel::LocalStudy {
+            source: source.into(),
+            label: None,
+            recipe_title: title.into(),
+            recipe_identifier: None,
+        },
+        keys: Vec::new(),
+    };
+    let groups = [
+        study("study-local:external:1:K", "K", "café"),
+        study(
+            "study-local:external:1:\u{212a}",
+            "\u{212a}",
+            "cafe\u{200b}\u{301}",
+        ),
+        study(
+            "study-local:external:2:K",
+            "K",
+            "cafe\u{301} · Gro\u{200b}up \"study-local:external:1:\u{212a}\"",
+        ),
+    ];
+    let captions = GroupReport::from_groups(&groups)
+        .map(|report| report.label)
+        .collect::<Vec<_>>();
+    assert_eq!(
+        captions,
+        [
+            "K · Recipe: café · Group \"study-local:external:1:K\" (2)",
+            "\u{212a} · Recipe: cafe\u{200b}\u{301} · Group \"study-local:external:1:\u{212a}\" (3)",
+            "K · Recipe: cafe\u{301} · Gro\u{200b}up \"study-local:external:1:\u{212a}\"",
+        ],
+    );
+
+    for (first, second) in [
+        ("café", "cafè"),
+        ("क्\u{200d}ष", "क्ष"),
+        ("✈", "✈\u{fe0f}"),
+        ("office", "oﬃce"),
+    ] {
+        let groups = [
+            study("study-local:external:1:a", first, "Tone"),
+            study("study-local:external:1:b", second, "Tone"),
+        ];
+        let captions = GroupReport::from_groups(&groups)
+            .map(|report| report.label)
+            .collect::<Vec<_>>();
+        assert_eq!(
+            captions,
+            [
+                format!("{first} · Recipe: Tone"),
+                format!("{second} · Recipe: Tone"),
+            ],
         );
     }
 }

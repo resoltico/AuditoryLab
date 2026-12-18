@@ -241,12 +241,16 @@ impl LibraryState {
         }
     }
     pub(super) fn refilter(&mut self) {
-        self.listing = Arc::new(());
         // Query edits are validated before assignment; execution cannot fail here.
-        self.visible = self.query.execute(&self.entries).map_or_else(
+        let visible = self.query.execute(&self.entries).map_or_else(
             |_| Vec::new(),
             |r| r.entries.iter().map(|e| e.key.clone()).collect(),
         );
+        self.set_visible(visible);
+    }
+    fn set_visible(&mut self, visible: Vec<LibraryKey>) {
+        self.listing = Arc::new(());
+        self.visible = visible;
         if self
             .selection
             .as_ref()
@@ -281,11 +285,16 @@ impl LibraryState {
             if result.groups.is_empty() {
                 rows.extend(result.entries.into_iter().map(entry));
             } else {
+                let by_key: std::collections::HashMap<_, _> = result
+                    .entries
+                    .into_iter()
+                    .map(|entry| (&entry.key, entry))
+                    .collect();
                 for group in result.groups {
                     let entries = group
                         .keys
                         .iter()
-                        .filter_map(|key| self.entries.iter().find(|e| &e.key == key))
+                        .filter_map(|key| by_key.get(key).copied())
                         .map(entry)
                         .collect::<Vec<_>>();
                     rows.push(LibraryRowView::Group(group));
@@ -446,10 +455,15 @@ impl LibraryState {
         &mut self,
         query: CatalogQuery,
     ) -> Result<(), crate::discovery::query::QueryError> {
-        query.execute(&self.entries)?;
+        let visible = query
+            .execute(&self.entries)?
+            .entries
+            .iter()
+            .map(|entry| entry.key.clone())
+            .collect();
         self.filter_error = None;
         self.query = query;
-        self.refilter();
+        self.set_visible(visible);
         Ok(())
     }
 

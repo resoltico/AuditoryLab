@@ -17,7 +17,7 @@ fn save_menu_shortcut_captures_focused_title_once_and_preserves_edit_keys() {
 }
 #[test]
 fn save_menu_shortcut_captures_focused_notes_once_and_preserves_edit_keys() {
-    assert_focused_save("Custom recipe notes", "Shortcut notes\nsecond line");
+    assert_focused_save("Sound notes", "Shortcut notes\nsecond line");
 }
 fn assert_focused_save(label: &str, text: &str) {
     let h = Harness::new();

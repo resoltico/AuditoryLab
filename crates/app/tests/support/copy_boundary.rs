@@ -9,7 +9,6 @@ use auditorylab_core::{
 pub(super) const SOURCE_TITLE: &str = "Copy boundary";
 pub(super) const EDITED_TITLE: &str = "Copy boundary (edited)";
 const NOTES: &str = "Quoted \"value\", slash \\, λ";
-const ATTRIBUTION: &str = "Attributed copy; source findings concern the ancestor, not this sound. Ancestor notes: Quoted \"value\", slash \\, λ";
 
 fn identity(last: u8) -> DocumentIdentity {
     let mut bytes = [0; 16];
@@ -81,7 +80,7 @@ fn expected(source: &Recipe, title: &str) -> Recipe {
     b.content.evidence[0].scope = EvidenceScope::Ancestor;
     b.content.lineage.push(Lineage {
         title: SOURCE_TITLE.into(),
-        note: ATTRIBUTION.into(),
+        note: NOTES.into(),
         document_id: Some(source.document().id),
         catalog_id: None,
         source_keys: vec!["study".into()],

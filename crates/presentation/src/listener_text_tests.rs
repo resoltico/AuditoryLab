@@ -48,19 +48,19 @@ fn description_states_each_research_fact_once_with_plain_labels() {
 }
 
 #[test]
-fn inspection_and_technical_details_leave_research_to_its_own_view() {
+fn recipe_details_include_research_and_inspection_focuses_on_the_sound() {
     let snapshot = clicks();
     let inspection = crate::rendition_inspection(&snapshot.at(SampleRate::DEFAULT).unwrap());
     let details = crate::snapshot_details_at(&snapshot, SampleRate::DEFAULT);
     for text in [&inspection, &details] {
         assert!(
-            !text.contains("Summary:") && !text.contains("Citation:"),
-            "{text}"
-        );
-        assert!(
             text.contains("Recipe: builtin:chan-2022-clicks-40-hz"),
             "{text}"
         );
+    }
+    for label in ["Evidence scope:", "Summary:", "Citation:"] {
+        assert_eq!(inspection.matches(label).count(), 0, "{inspection}");
+        assert_eq!(details.matches(label).count(), 1, "{details}");
     }
     assert!(inspection.contains("Peak level: left -20.0 dBFS · right -20.0 dBFS"));
 }

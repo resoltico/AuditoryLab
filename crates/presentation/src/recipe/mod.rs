@@ -3,20 +3,9 @@ use auditorylab_core::Component;
 use auditorylab_core::ComponentForm;
 use auditorylab_core::Modulation;
 use auditorylab_core::Recipe;
-use auditorylab_core::provenance::EvidenceScope;
+use auditorylab_core::provenance::{BibliographySource, EvidenceScope, HttpLocator};
 use std::fmt::Write as _;
 
-/// Derived presentation of current title/notes and a primary current condition.
-/// This is a view, not a second persisted metadata authority.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct About {
-    /// Current title.
-    pub title: String,
-    /// Current own notes.
-    pub summary: Option<String>,
-    /// Primary current-condition context; complete evidence remains on Recipe.
-    pub research: Option<Research>,
-}
 /// A concise derived research view. Full records retain their explicit scope.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Research {
@@ -70,11 +59,48 @@ pub(crate) fn research_record(
                 .map(|s| (index, e, s))
         })
 }
-fn source_link(source: &auditorylab_core::provenance::BibliographySource) -> Option<String> {
-    source
-        .url
-        .clone()
-        .or_else(|| source.doi.as_ref().map(|d| format!("https://doi.org/{d}")))
+/// Validated locator for the current reference condition.
+#[must_use]
+pub fn primary_locator(recipe: &Recipe) -> Option<HttpLocator> {
+    research_record(recipe)?.2.locator()
+}
+
+fn further_sources<'a>(
+    recipe: &'a Recipe,
+    primary_key: Option<&'a str>,
+) -> impl Iterator<Item = &'a BibliographySource> {
+    recipe
+        .sources()
+        .iter()
+        .filter(move |source| Some(source.key.as_str()) != primary_key)
+}
+
+/// One bibliography entry as shown in Recipe Details.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Citation {
+    /// Name of the action for this source when a locator is available.
+    pub action_label: String,
+    /// Authored citation.
+    pub text: String,
+    /// Validated source address.
+    pub locator: Option<HttpLocator>,
+}
+
+/// Sources in Details reading order, with the primary citation first when present.
+pub fn citations(recipe: &Recipe) -> Vec<Citation> {
+    let primary = research_record(recipe).map(|(_, _, source)| source);
+    primary
+        .into_iter()
+        .chain(further_sources(
+            recipe,
+            primary.map(|source| source.key.as_str()),
+        ))
+        .map(|source| Citation {
+            action_label: format!("Open source: {}", source.label),
+            text: source.citation.clone(),
+            locator: source.locator(),
+        })
+        .collect()
 }
 fn measures(evidence: &auditorylab_core::provenance::Evidence) -> Option<String> {
     (!evidence.measures.is_empty()).then(|| {
@@ -86,11 +112,11 @@ fn measures(evidence: &auditorylab_core::provenance::Evidence) -> Option<String>
             .join(", ")
     })
 }
-/// Derive concise presentation while leaving full records on the recipe.
-#[must_use]
-pub fn about(recipe: &Recipe) -> Option<About> {
-    let description = recipe.description()?;
-    let research = research_record(recipe).map(|(_, e, s)| Research {
+fn describe_research(
+    e: &auditorylab_core::provenance::Evidence,
+    s: &auditorylab_core::provenance::BibliographySource,
+) -> Research {
+    Research {
         studied_for: Some(studied_for(
             e.population_detail.as_deref(),
             e.population,
@@ -99,24 +125,31 @@ pub fn about(recipe: &Recipe) -> Option<About> {
         summary: Some(format!("{} {}", e.summary, e.limitations)),
         measured: measures(e),
         citation: Some(s.citation.clone()),
-        source_url: source_link(s),
+        source_url: s.locator().map(|locator| locator.as_str().to_owned()),
         study: Some(e.methods_locator.clone()),
         adaptation: Some(e.adaptation.clone()),
-    });
-    Some(About {
-        title: description.title.clone(),
-        summary: description.notes.clone(),
-        research,
-    })
+    }
+}
+
+/// Primary reference condition, independently of the recipe's optional description.
+pub(crate) fn research(recipe: &Recipe) -> Option<Research> {
+    research_record(recipe).map(|(_, evidence, source)| describe_research(evidence, source))
+}
+
+pub(crate) fn ancestor_research_note(recipe: &Recipe) -> Option<&'static str> {
+    recipe
+        .evidence()
+        .iter()
+        .any(|e| e.scope == EvidenceScope::Ancestor)
+        .then_some(auditorylab_core::vocabulary::ANCESTOR_RESEARCH_NOTE)
 }
 
 /// Evidence records and sources the research view does not describe, such as
 /// ancestor findings, each rendered once with its scope and study key.
-pub(crate) fn further_evidence(recipe: &Recipe) -> String {
-    let primary = research_record(recipe);
+fn further_evidence(recipe: &Recipe, primary: Option<(usize, &str)>) -> String {
     let mut text = String::new();
     for (index, e) in recipe.evidence().iter().enumerate() {
-        if primary.is_some_and(|(used, _, _)| used == index) {
+        if primary.is_some_and(|(used, _)| used == index) {
             continue;
         }
         let _ = write!(
@@ -139,19 +172,16 @@ pub(crate) fn further_evidence(recipe: &Recipe) -> String {
             let _ = writeln!(text, "Measured: {measured}");
         }
     }
-    let primary_source = primary.map(|(_, _, s)| s.key.as_str());
-    for source in recipe.sources() {
-        if Some(source.key.as_str()) == primary_source {
-            continue;
-        }
+    let primary_source = primary.map(|(_, source)| source);
+    for source in further_sources(recipe, primary_source) {
         let name = if source.label.trim().is_empty() {
             &source.key
         } else {
             &source.label
         };
         let _ = writeln!(text, "Further source ({name}): {}", source.citation);
-        if let Some(link) = source_link(source) {
-            let _ = writeln!(text, "Link: {link}");
+        if let Some(link) = source.locator() {
+            let _ = writeln!(text, "Link: {}", link.as_str());
         }
     }
     text
@@ -212,11 +242,6 @@ fn voice(form: ComponentForm) -> String {
             .unwrap_or_else(|| unreachable!("primitive route"))
             .phrase()
     )
-}
-
-/// Derived descriptions of immutable snapshot content.
-pub fn snapshot_about(value: &auditorylab_app::document::recipe::RecipeSnapshot) -> Option<About> {
-    about(value.recipe())
 }
 
 mod render;

@@ -312,10 +312,21 @@ fn product_dependencies(
     ]))?)?;
     notices::identities(metadata, &tree)
 }
+fn generate_about(command: &mut Command) -> Result<Value> {
+    // cargo-about requires a file when invoked under PowerShell on Windows.
+    let scratch = tempfile::tempdir()?;
+    let output = scratch.path().join("about.json");
+    capture(command.arg("--output-file").arg(&output))?;
+    let data =
+        fs::read(&output).map_err(|error| format!("Could not read cargo-about output: {error}"))?;
+    serde_json::from_slice(&data)
+        .map_err(|error| format!("Invalid cargo-about output: {error}").into())
+}
+
 /// Product notices; fonts embedded in `executable` are credited when it is supplied.
 fn about(product: &str, target: &str, meta: &Value, executable: Option<&Path>) -> Result<String> {
     let manifest = format!("crates/{product}/Cargo.toml");
-    let data = capture(Command::new("cargo").args([
+    let json = generate_about(Command::new("cargo").args([
         "about",
         "generate",
         "--format",
@@ -328,7 +339,6 @@ fn about(product: &str, target: &str, meta: &Value, executable: Option<&Path>) -
         "--target",
         target,
     ]))?;
-    let json: Value = serde_json::from_slice(&data)?;
     let dependencies = product_dependencies(
         meta,
         if product == "cli" {

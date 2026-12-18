@@ -4,6 +4,32 @@ use auditorylab_core::catalog;
 use std::collections::BTreeMap;
 
 #[test]
+fn doi_resolver_keeps_reserved_identifier_characters_in_the_path() {
+    let recipe = Recipe::parse(include_str!(
+        "../../../core/tests/fixtures/recipes/ioannou-2015-binaural-40-hz.toml"
+    ))
+    .unwrap();
+    let mut builder = recipe.into_builder();
+    let source = &mut builder.content.sources[0];
+    source.doi = Some("10.1000/res#test?with\\slash%25".into());
+    source.url = None;
+    let recipe = builder.build().unwrap();
+    let expected = "https://doi.org/10.1000/res%23test%3Fwith%5Cslash%25";
+    assert_eq!(
+        recipe.sources()[0].doi.as_deref(),
+        Some("10.1000/res#test?with\\slash%25")
+    );
+    assert_eq!(
+        citations(&recipe)[0].locator.as_ref().unwrap().as_str(),
+        expected
+    );
+    assert_eq!(
+        research(&recipe).unwrap().source_url.as_deref(),
+        Some(expected)
+    );
+}
+
+#[test]
 fn display_about_uses_population_and_condition_labels_for_every_declaration() {
     let source = auditorylab_core::catalog::ENTRIES
         .iter()
@@ -30,20 +56,12 @@ fn display_about_uses_population_and_condition_labels_for_every_declaration() {
             evidence.population = population;
             evidence.population_detail = None;
             evidence.condition_role = role;
-            let snapshot = auditorylab_app::document::recipe::RecipeSnapshot::new(
-                auditorylab_app::document::recipe::Origin::Stream("test".into()),
-                builder.build().unwrap(),
-            );
-            let about = crate::recipe::snapshot_about(&(snapshot)).unwrap();
-            let text = about
-                .research
-                .as_ref()
+            let text = research(&builder.build().unwrap())
                 .unwrap()
                 .studied_for
-                .as_ref()
                 .unwrap();
             assert_eq!(
-                *text,
+                text,
                 format!("{} study · {}", population.label(), role.label())
             );
             assert!(!text.contains("OtherAnimal") && !text.contains("NotApplicable"));
@@ -67,18 +85,17 @@ fn descriptive_text_supports_unicode_quotes_and_multiline() {
 fn every_entry_states_all_about_text_and_one_source_has_one_citation() {
     let mut citations = BTreeMap::new();
     for entry in catalog::ENTRIES {
-        let about = about(&Recipe::parse(&entry.text()).unwrap())
-            .unwrap_or_else(|| panic!("{} has no about table", entry.id));
+        let recipe = Recipe::parse(&entry.text()).unwrap();
         let field = |name: &str, value: &Option<String>| {
             value
                 .clone()
                 .unwrap_or_else(|| panic!("{}: no {name}", entry.id))
         };
-        let research = about.research.as_ref().unwrap();
+        let research = research(&recipe).unwrap();
         let citation = field("citation", &research.citation);
         let source_url = field("source_url", &research.source_url);
         for (name, value) in [
-            ("title", about.title.clone()),
+            ("title", recipe.description().unwrap().title.clone()),
             ("studied_for", field("studied_for", &research.studied_for)),
             ("summary", field("summary", &research.summary)),
             ("citation", citation.clone()),
@@ -147,26 +164,17 @@ fn authored_descriptions_are_used_by_snapshot_details_and_invalid_reports() {
 }
 
 #[test]
-fn independent_copies_store_the_attribution_and_ancestor_notes_verbatim() {
+fn notes_only_copies_keep_notes_once_and_generate_neutral_attribution() {
     use auditorylab_app::document::editing::Draft;
     use auditorylab_app::document::recipe::Origin;
     use auditorylab_app::document::recipe::RecipeSnapshot;
     use auditorylab_core::DocumentIdentity;
     use auditorylab_core::provenance::Description;
-    for (notes, expected) in [
-        (
-            None,
-            "Attributed copy; source findings concern the ancestor, not this sound.",
-        ),
-        (
-            Some(""),
-            "Attributed copy; source findings concern the ancestor, not this sound.",
-        ),
-        (
-            Some("Parent notes."),
-            "Attributed copy; source findings concern the ancestor, not this \
-                sound. Ancestor notes: Parent notes.",
-        ),
+    for (notes, attribution) in [
+        (None, "Independent copy of the source recipe."),
+        (Some(""), "Independent copy of the source recipe."),
+        (Some("  "), "Independent copy of the source recipe."),
+        (Some("Parent notes."), "Parent notes."),
     ] {
         let mut candidate = Recipe::builder(DocumentIdentity {
             id: "00000000-0000-4000-8000-000000000001".parse().unwrap(),
@@ -179,13 +187,74 @@ fn independent_copies_store_the_attribution_and_ancestor_notes_verbatim() {
         });
         let recipe = candidate.build().unwrap();
         let snapshot = RecipeSnapshot::new(Origin::Stream("test".into()), recipe);
-        let copy = Draft::from_snapshot(&snapshot).unwrap().recipe().unwrap();
-        assert_eq!(copy.lineage().last().unwrap().note, expected);
+        let mut draft = Draft::from_snapshot(&snapshot).unwrap();
+        let copy = draft.recipe().unwrap();
+        assert_eq!(copy.lineage().last().unwrap().note, attribution);
         assert_eq!(
             copy.lineage().last().unwrap().document_id,
             Some(snapshot.recipe().document().id)
         );
+        let copy = RecipeSnapshot::new(Origin::Stream("test".into()), copy);
+        let display = snapshot_description(&copy);
+        assert!(display.contains("Based on: Parent"));
+        assert!(!display.contains("Research findings"));
+        assert_eq!(
+            display.matches("Parent notes.").count(),
+            usize::from(notes == Some("Parent notes."))
+        );
+        if notes == Some("Parent notes.") {
+            draft.set_summary("Edited notes.".into());
+            let edited =
+                RecipeSnapshot::new(Origin::Stream("test".into()), draft.recipe().unwrap());
+            let display = snapshot_description(&edited);
+            assert!(display.contains("Sound notes: Edited notes."));
+            assert!(display.contains("Ancestor note: Parent notes."));
+        }
     }
+}
+
+#[test]
+fn primary_research_and_further_sources_render_once_with_or_without_description() {
+    use auditorylab_app::document::recipe::{Origin, RecipeSnapshot};
+    use auditorylab_core::SampleRate;
+    let fixture =
+        include_str!("../../../core/tests/fixtures/recipes/ioannou-2015-binaural-40-hz.toml");
+    let mut recipe = Recipe::parse(fixture).unwrap().into_builder();
+    recipe
+        .content
+        .sources
+        .push(auditorylab_core::provenance::BibliographySource {
+            key: "further".into(),
+            label: "Further bibliography".into(),
+            citation: "Distinct further citation.".into(),
+            doi: None,
+            url: Some("https://example.com/further".into()),
+        });
+    for description in [recipe.content.description.clone(), None] {
+        let mut builder = recipe.clone();
+        builder.content.description = description;
+        let snapshot = RecipeSnapshot::new(Origin::Stream("test".into()), builder.build().unwrap());
+        for text in [
+            snapshot_description(&snapshot),
+            snapshot_details_at(&snapshot, SampleRate::DEFAULT),
+        ] {
+            for expected in [
+                "Evidence scope: Reference condition",
+                "The study reported its clearest frequency-following result",
+                "Electrical Brain Responses to an Auditory Illusion",
+                "https://journals.plos.org/plosone/article?id=10.1371/journal.pone.0129486",
+                "Distinct further citation.",
+            ] {
+                assert_eq!(text.matches(expected).count(), 1, "{expected}: {text}");
+            }
+        }
+    }
+
+    recipe.content.evidence.clear();
+    let bibliography_only = research_context(&recipe.build().unwrap());
+    assert!(bibliography_only.contains("Distinct further citation."));
+    assert!(!bibliography_only.contains("Evidence scope:"));
+    assert!(!bibliography_only.contains("Research findings"));
 }
 
 #[cfg(test)]

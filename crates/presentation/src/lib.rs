@@ -30,7 +30,6 @@ pub use recipe::snapshot_description_with_history;
 pub use recipe::snapshot_details_at;
 pub use recipe::snapshot_library_label;
 pub use recipe::snapshot_playback_preamble;
-pub use recipe::snapshot_research;
 pub use recipe::{inspection_description, rendition_inspection};
 pub use sound::analysis_summary;
 pub(crate) use sound::nominal_description;

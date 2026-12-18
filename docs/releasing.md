@@ -28,6 +28,8 @@ Both Windows products need the Windows SDK resource compiler for version informa
 
 To inspect notices without building archives, run `cargo xtask notices cli TARGET target/cli-notices.txt` on a native host matching `TARGET`, or substitute `gui`. Add a built executable as a final argument to include its embedded fonts. Notice generation checks the selected non-dev Cargo graph and required license texts. A cross-target invocation can fail when cargo-about includes target-specific build dependencies and Cargo's build dependency graph uses the host platform.
 
+The same native notice command works in Windows PowerShell 5.1 and PowerShell 7.
+
 Auditory Lab's own crates are covered by `LICENSE` and are not listed as third parties. Each MPL-2.0 component names where its source code is published. Fonts compiled into the executable are found by their font structure and credited from their own copyright and license records; a font without a copyright or under a license other than the SIL Open Font License 1.1 stops packaging. Each archive includes the pinned compiler's original `COPYRIGHT-library.html` for Rust components outside that graph.
 
 ## Formats and installed resources

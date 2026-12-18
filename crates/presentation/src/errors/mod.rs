@@ -289,7 +289,7 @@ fn query_text(error: &QueryError) -> String {
         }
         QueryError::RangeOrder { .. } => "date range requires before strictly after from".into(),
         QueryError::Study { .. } => {
-            "study must be a nonempty source key or valid DOI identity".into()
+            "Enter a valid DOI, a doi.org resolver URL, or a nonempty source key. Use key:NAME for a source key that looks like a DOI or URL.".into()
         }
         QueryError::LocalDate {
             field,

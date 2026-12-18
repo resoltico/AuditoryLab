@@ -2,19 +2,44 @@
 
 ## [Unreleased]
 
+### Action required
+
+- Prefix DOI-shaped or URL-shaped local study keys with `key:`. Correct malformed DOI or resolver URL selectors. [Recipe format](docs/formats.md#dates-evidence-and-ancestry)
+- Refresh cached Study group IDs. Equivalent DOI spellings share a canonical ID, and DOI-less groups use recipe-local IDs. [Output format](docs/formats.md#cli-json-output)
+
 ### Changes
 
 - Install and uninstall report the target, planned PATH edits and any backup before activation or removal. [Installation](docs/INSTALL.md)
 - Warn when a Windows machine PATH copy can take precedence in a fresh session. [Troubleshooting](docs/INSTALL.md#troubleshooting)
 - Desktop builds use updated AccessKit adapters on macOS and Linux and updated Windows system bindings.
+- Reduce live synthesis work during pulse rendering and target transitions.
 
 ### Fixed
 
+- Keep Study headings stable when DOI labels disagree, identify the owning recipe for DOI-less sources, and distinguish matching captions even when their Unicode spellings differ.
+- Keep keyboard focus and selection on the Library row you chose when the same recipe appears in several groups.
+- Announce Library group headings and storage diagnostics as text without opening Recipe Details.
+- Move keyboard focus into compact Recipe Details and restore it to the selected Library row on return.
+- Focus Filters when Close open file, Trash, Restore, or Purge removes the last result from the focused compact Details pane.
 - Retry Windows uninstall after a failure removing the ownership receipt. [Uninstall](docs/INSTALL.md#uninstall)
 - Treat Unix PATH aliases of the installed file as the same copy. [Troubleshooting](docs/INSTALL.md#troubleshooting)
 - Preserve duplicate Unix startup entries and restore an installer-added separator when the original bytes still match. [Uninstall](docs/INSTALL.md#uninstall)
 - Detect the native macOS processor when PATH omits `/usr/sbin`.
 - Ignore inherited release pins during offline uninstall on macOS and Linux. [Uninstall](docs/INSTALL.md#uninstall)
+- Fit the restored Windows startup and Details windows within the monitor work area. [Desktop](docs/desktop.md)
+- Show Sound notes separately from current research and keep Recipe details available for every selected recipe. [Library](docs/desktop.md#browse-the-library)
+- Open primary, ancestor and further references directly from Recipe Details using the keyboard or pointer. [Library](docs/desktop.md#browse-the-library)
+- Keep number signs, question marks and backslashes in DOI-only identifiers when building reference links.
+- Preserve Unicode and literal or percent-encoded dot segments in DOI-only links, and show immediate desktop reference-opening failures in the initiating pane.
+- Preserve query and fragment text in pasted DOI resolver links and match study filters by DOI path. [Recipe format](docs/formats.md#dates-evidence-and-ancestry)
+- Protect DOI paths in imported links, accept protected resolver links in study filters, and report control characters in DOI fields.
+- Keep copy attribution neutral and show reference-condition research even when a recipe omits its description.
+- Separate managed library membership from the audio description in CLI text output.
+
+### Contributors
+
+- Generate native Windows release notices from PowerShell 5.1 and 7. [Packaging](docs/releasing.md)
+- Run installer same-directory, hard-link and symlink checks independently. Windows reports when symlink creation requires an unavailable privilege.
 
 ## [0.15.0] - 2026-12-07
 

@@ -77,7 +77,8 @@ pub fn list(
     context: &LibraryContext,
     cancel: &Cancel,
 ) -> Result<Listing, OperationError> {
-    request.query.validate()?;
+    request.query.include_external = !request.files.is_empty();
+    let prepared = request.query.prepare()?;
     if cancel.is_requested() {
         return Err(crate::storage::library::LibraryError::Cancelled.into());
     }
@@ -134,12 +135,11 @@ pub fn list(
             }
         }
     }
-    request.query.include_external = !request.files.is_empty();
     for path in request.files {
         let resolved = super::resolve(super::Source::File(path), context)?;
         entries.push(resolved.summary);
     }
-    let result = request.query.execute(&entries)?;
+    let result = prepared.execute(&entries);
     let keys: Vec<_> = result
         .entries
         .iter()

@@ -59,6 +59,7 @@ export struct CatalogRow {
     built-in: bool,
     text: string,
     binding: string,
+    occurrence: string,
     title: string,
     collection: string,
     bands: string,
@@ -102,6 +103,7 @@ export struct LearningTrace {
 
 // User-facing source label; application-owned commands retain the destination URL.
 export struct LearningSource {label: string}
+export struct CitationAction { label: string, citation: string, url: string }
 
 // One answer a device-check test offers; the key is the application's answer key.
 export struct DeviceAnswerChoice { key: string, label: string, selected: bool }

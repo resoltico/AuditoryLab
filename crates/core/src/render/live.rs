@@ -2,9 +2,9 @@
 //! Source lanes sum in authored order, then shared modulation scales the component.
 //! Component order is preserved at settlement; linear gains retain peak bounds.
 use crate::compiled::CompiledComponent;
-use crate::synthesis::{self, Carrier, Modulator};
+use crate::synthesis::{self, Carrier, Modulator, PulseCursor};
 use crate::{Observation, SampleRate, Signal, SlotRole, Target};
-use alloc::{boxed::Box, vec};
+use alloc::vec::Vec;
 const SLOTS: usize = Engine::SLOTS;
 #[derive(Debug, Clone, Copy)]
 struct LaneState {
@@ -74,6 +74,8 @@ struct Slot {
     // The carriers alone, so each frame reads a few words, not the whole definition.
     carriers: [Option<Carrier>; 2],
     lanes: [Option<LaneState>; 2],
+    carrier_pulse: PulseCursor,
+    modulation_pulse: PulseCursor,
     role: SlotRole,
     origin: u64,
     modulation_step: (u64, u64),
@@ -90,6 +92,8 @@ impl Slot {
                 .map(|lane| lane.map(|lane| lane.voice.carrier)),
             origin,
             role: SlotRole::Incoming,
+            carrier_pulse: PulseCursor::default(),
+            modulation_pulse: PulseCursor::default(),
             lanes: component.lanes.map(|lane| {
                 lane.map(|compiled| LaneState {
                     gain: ([0.0; 2], compiled.voice.gains()),
@@ -136,7 +140,24 @@ impl Slot {
             ));
         }
     }
+    #[inline]
     fn frame(&mut self, frame: u64, p: f64) -> [f64; 2] {
+        // During the closed part of a pulsed modulator the carrier still
+        // advances, but no carrier sample can contribute to the output.
+        let pulse_gain = if let Some(Modulator::Pulsed(pulse)) = self.component.modulation {
+            let gain = self.modulation_pulse.sample(pulse, frame - self.origin);
+            if gain == 0.0 {
+                for (lane, carrier) in self.lanes.iter_mut().zip(self.carriers) {
+                    if let (Some(lane), Some(Carrier::Tone { .. })) = (lane, carrier) {
+                        lane.phase = lane.phase.wrapping_add(glide(lane.step.0, lane.step.1, p));
+                    }
+                }
+                return [0.0; 2];
+            }
+            gain
+        } else {
+            1.0
+        };
         let mut samples = [0.0; 2];
         // Keep fixed indexing; callback_cost checks the complete per-frame cost.
         for i in 0..2 {
@@ -150,7 +171,7 @@ impl Slot {
                                 .wrapping_add(glide(state.step.0, state.step.1, p));
                         sample
                     }
-                    Carrier::Pulse(pulse) => pulse.sample(frame - self.origin),
+                    Carrier::Pulse(pulse) => self.carrier_pulse.sample(pulse, frame - self.origin),
                 };
             }
         }
@@ -158,12 +179,11 @@ impl Slot {
         // pulse skips the gain; its modulation clock still advances.
         let silent = samples == [0.0; 2];
         let modulation = match self.component.modulation {
-            None => 1.0,
+            None | Some(Modulator::Pulsed(_)) => pulse_gain,
             Some(_) if silent => {
                 self.advance_modulation(p);
                 return [0.0; 2];
             }
-            Some(Modulator::Pulsed(pulse)) => pulse.sample(frame - self.origin),
             Some(Modulator::Sinusoidal { .. }) => {
                 let sample = synthesis::am_gain(
                     self.modulation_phase,
@@ -232,14 +252,14 @@ impl Slot {
     }
 }
 /// An open-ended, allocation-free renderer of atomic components.
-#[derive(Debug, Clone)]
+#[derive(Debug)]
 pub struct Engine {
     rate: SampleRate,
     ramp_frames: u64,
     frame: u64,
-    slots: Box<[Option<Slot>]>,
+    slots: Vec<Slot>,
     // Both bounded buffers are allocated during preparation, never during a callback.
-    spare: Box<[Option<Slot>]>,
+    spare: Vec<Slot>,
     ramp: Option<u64>,
     destination: Option<(Target, u64)>,
     pending: Option<(Target, u64)>,
@@ -249,6 +269,46 @@ pub struct Engine {
     last: Option<Observation>,
     stopping: bool,
     finished: bool,
+}
+impl Clone for Engine {
+    fn clone(&self) -> Self {
+        let Self {
+            rate,
+            ramp_frames,
+            frame,
+            slots,
+            spare: _,
+            ramp,
+            destination,
+            pending,
+            requested_revision,
+            active_revision,
+            settled_revision,
+            last,
+            stopping,
+            finished,
+        } = self;
+        // Vec::clone only reserves the current length. A clone must also be
+        // ready for the maximum transition on its first callback.
+        let mut active_slots = Vec::with_capacity(SLOTS);
+        active_slots.extend_from_slice(slots);
+        Self {
+            rate: *rate,
+            ramp_frames: *ramp_frames,
+            frame: *frame,
+            slots: active_slots,
+            spare: Vec::with_capacity(SLOTS),
+            ramp: *ramp,
+            destination: *destination,
+            pending: *pending,
+            requested_revision: *requested_revision,
+            active_revision: *active_revision,
+            settled_revision: *settled_revision,
+            last: *last,
+            stopping: *stopping,
+            finished: *finished,
+        }
+    }
 }
 impl Engine {
     /// Storage derives from the single authored lane budget; active work is at most 32 lanes.
@@ -261,8 +321,8 @@ impl Engine {
             rate,
             ramp_frames: Self::ramp_frames_at(rate),
             frame: 0,
-            slots: vec![None; SLOTS].into_boxed_slice(),
-            spare: vec![None; SLOTS].into_boxed_slice(),
+            slots: Vec::with_capacity(SLOTS),
+            spare: Vec::with_capacity(SLOTS),
             ramp: None,
             destination: None,
             pending: None,
@@ -319,7 +379,6 @@ impl Engine {
             for slot in self
                 .slots
                 .iter_mut()
-                .flatten()
                 .filter(|slot| slot.role != SlotRole::Outgoing)
             {
                 if let Some(next) = target
@@ -351,9 +410,8 @@ impl Engine {
         self.finished
     }
     fn begin(&mut self, target: &Target) {
-        self.spare.fill(None);
+        self.spare.clear();
         let mut used = [false; SLOTS];
-        let mut cursor = 0;
         for component in target.mix().components() {
             let found = self
                 .slots
@@ -361,57 +419,49 @@ impl Engine {
                 .enumerate()
                 .find(|(i, slot)| {
                     !used[*i]
-                        && slot.as_ref().is_some_and(|slot| {
-                            slot.component.id == component.id
-                                && compatible(&slot.component, component)
-                        })
+                        && slot.component.id == component.id
+                        && compatible(&slot.component, component)
                 })
                 .map(|(i, _)| i);
             let slot = if let Some(i) = found {
                 used[i] = true;
-                let mut slot = self.slots[i].unwrap_or_else(|| unreachable!("present slot"));
+                let mut slot = self.slots[i];
                 slot.transition(component);
                 slot
             } else {
                 Slot::new(component, self.frame)
             };
-            self.spare[cursor] = Some(slot);
-            cursor += 1;
+            self.spare.push(slot);
         }
-        for (i, slot) in self.slots.iter().enumerate() {
-            if !used[i]
-                && let Some(mut slot) = *slot
-            {
+        for (i, mut slot) in self.slots.iter().copied().enumerate() {
+            if !used[i] {
                 slot.role = SlotRole::Outgoing;
                 for lane in slot.lanes.iter_mut().flatten() {
                     lane.gain = (lane.gain.1, [0.0; 2]);
                 }
-                self.spare[cursor] = Some(slot);
-                cursor += 1;
+                self.spare.push(slot);
             }
         }
         core::mem::swap(&mut self.slots, &mut self.spare);
         self.ramp = Some(0);
     }
     fn end_ramp(&mut self) {
-        for slot in self.slots.as_mut() {
-            if let Some(value) = slot {
-                if value.role == SlotRole::Outgoing {
-                    *slot = None;
-                } else {
-                    value.role = SlotRole::Continuing;
-                    for lane in value.lanes.iter_mut().flatten() {
-                        lane.gain.0 = lane.gain.1;
-                        lane.step.0 = lane.step.1;
-                    }
-                    value.modulation_step.0 = value.modulation_step.1;
-                    value.depth.0 = value.depth.1;
-                }
+        self.slots.retain_mut(|slot| {
+            if slot.role == SlotRole::Outgoing {
+                return false;
             }
-        }
+            slot.role = SlotRole::Continuing;
+            for lane in slot.lanes.iter_mut().flatten() {
+                lane.gain.0 = lane.gain.1;
+                lane.step.0 = lane.step.1;
+            }
+            slot.modulation_step.0 = slot.modulation_step.1;
+            slot.depth.0 = slot.depth.1;
+            true
+        });
         self.ramp = None;
         self.settled_revision = self.active_revision;
-        if self.stopping && self.pending.is_none() && self.slots.iter().all(Option::is_none) {
+        if self.stopping && self.pending.is_none() && self.slots.is_empty() {
             self.finished = true;
         }
     }
@@ -421,12 +471,10 @@ impl Engine {
         for slot in self
             .slots
             .iter()
-            .flatten()
             .filter(|slot| slot.role == SlotRole::Outgoing)
             .chain(
                 self.slots
                     .iter()
-                    .flatten()
                     .filter(|slot| slot.role != SlotRole::Outgoing),
             )
         {
@@ -466,7 +514,7 @@ impl Engine {
                 .ramp
                 .map_or(1.0, |done| (done + 1) as f64 / self.ramp_frames as f64);
             let mut frame = [0.0; 2];
-            for slot in self.slots.iter_mut().flatten() {
+            for slot in &mut self.slots {
                 let sample = slot.frame(self.frame, p);
                 frame[0] += sample[0];
                 frame[1] += sample[1];
@@ -496,7 +544,6 @@ impl Engine {
     fn live_slots(&self) -> usize {
         self.slots
             .iter()
-            .flatten()
             .map(|slot| slot.lanes.iter().flatten().count())
             .sum()
     }
@@ -510,7 +557,7 @@ impl Engine {
             .ramp
             .map_or(1.0, |done| (done + 1) as f64 / self.ramp_frames as f64);
         let mut sums = [0.0; 2];
-        for slot in self.slots.iter().flatten() {
+        for slot in &self.slots {
             for gains in slot.gains(p) {
                 sums[0] += gains[0];
                 sums[1] += gains[1];
@@ -606,7 +653,7 @@ mod tests {
                 let target = crate::test_support::target(rate, &[(id(1), voice)]).unwrap();
                 let mut engine = Engine::new(rate);
                 engine.begin(&target);
-                let mut slot = engine.slots.iter().flatten().next().copied().unwrap();
+                let mut slot = engine.slots[0];
                 let reference = target.mix().components().next().unwrap();
                 let mut closed = false;
                 let mut reopened = false;
@@ -651,7 +698,7 @@ mod tests {
                     &crate::test_support::target(engine.rate, &numbered(&components)).unwrap(),
                 );
                 engine.render(&mut [[0.0; 2]]);
-                let mut slots: Vec<_> = engine.slots.iter().copied().flatten().collect();
+                let mut slots = engine.slots.clone();
                 for progress in [None, Some(0.0), Some(0.25), Some(0.999), Some(1.0)] {
                     for frame in 0..64 {
                         for (n, slot) in slots.iter_mut().enumerate() {
@@ -947,20 +994,8 @@ mod tests {
         render(&mut engine, remaining);
         assert_eq!(engine.live_slots(), 1);
         render(&mut engine, 1);
-        assert!(
-            engine
-                .slots
-                .iter()
-                .flatten()
-                .all(|s| s.component.id != id(2))
-        );
-        assert!(
-            engine
-                .slots
-                .iter()
-                .flatten()
-                .any(|s| s.component.id == id(3))
-        );
+        assert!(engine.slots.iter().all(|s| s.component.id != id(2)));
+        assert!(engine.slots.iter().any(|s| s.component.id == id(3)));
     }
 
     #[test]
@@ -992,7 +1027,7 @@ mod tests {
     }
 
     #[test]
-    fn sixteen_voices_changing_kind_use_every_slot_within_full_scale() {
+    fn sixteen_voices_changing_kind_use_every_slot_without_allocating() {
         let tones: Vec<ComponentForm> = (0..16)
             .map(|i| tone(200.0 + 50.0 * f64::from(i), -24.1, ChannelRouting::Both))
             .collect();
@@ -1001,7 +1036,11 @@ mod tests {
         engine.set(&crate::test_support::target(rate(), &numbered(&tones)).unwrap());
         render(&mut engine, 2_000);
         engine.set(&crate::test_support::target(rate(), &numbered(&pulses)).unwrap());
-        render(&mut engine, 1);
+        let mut frame = [[0.0; 2]];
+        let allocations = allocation_counter::measure(|| {
+            assert_eq!(engine.render(&mut frame), 1);
+        });
+        assert_eq!((allocations.count_total, allocations.bytes_total), (0, 0));
         assert_eq!(engine.live_slots(), 32);
         for frame in render(&mut engine, 2_000) {
             assert!(frame.iter().all(|s| s.abs() <= 1.0));
@@ -1124,7 +1163,7 @@ mod tests {
             ]),
         )
         .unwrap();
-        let mut engine = Engine::new(rate());
+        let mut engine = Engine::new(rate()).clone();
         let mut out = [[0.0; 2]; 1_024];
         let count = allocation_counter::measure(|| {
             engine.set(&a);
@@ -1197,9 +1236,9 @@ mod tests {
         engine.set(&crate::test_support::target(rate(), &[(id(1), am(880.0, 40.0, 1.0))]).unwrap());
         let ramp = engine.ramp_frames() as usize;
         render(&mut engine, ramp / 2);
-        let slot = engine.slots.iter().flatten().next().copied().unwrap();
+        let slot = engine.slots[0];
         render(&mut engine, 1);
-        let next = engine.slots.iter().flatten().next().copied().unwrap();
+        let next = engine.slots[0];
         let carrier = next.lanes[0]
             .unwrap()
             .phase
@@ -1217,7 +1256,7 @@ mod tests {
             * ((1.0 + depth * synthesis::sine(slot.modulation_phase)) / (1.0 + depth));
         assert_eq!(value.to_bits(), expected.to_bits());
         render(&mut engine, ramp);
-        let settled = engine.slots.iter().flatten().next().copied().unwrap();
+        let settled = engine.slots[0];
         assert_eq!(
             settled.lanes[0].unwrap().step,
             (slot.lanes[0].unwrap().step.1, slot.lanes[0].unwrap().step.1)

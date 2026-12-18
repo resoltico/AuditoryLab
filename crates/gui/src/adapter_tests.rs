@@ -21,7 +21,7 @@ use auditorylab_app::workspace::{
 
 use slint::platform::{Key, WindowEvent};
 use slint::private_unstable_api::re_exports::{
-    AccessibleStringProperty, FocusReason, ItemRc, TextInput, WindowInner,
+    AccessibleRole, AccessibleStringProperty, FocusReason, ItemRc, TextInput, WindowInner,
 };
 use slint::{ComponentHandle, Model};
 use std::{cell::RefCell, ops::ControlFlow, rc::Rc, time::Duration};
@@ -32,11 +32,23 @@ enum Request {
     Purge(PromptId, String, String),
     Path(PromptId, PathPurpose, Option<String>),
     Close(bool),
+    OpenWeb(String),
 }
 
 struct Recorder(Rc<RefCell<Vec<Request>>>);
 
 impl Shell for Recorder {
+    fn open_web(
+        &self,
+        locator: &auditorylab_app::core::provenance::HttpLocator,
+        _: &slint::Window,
+    ) -> std::io::Result<()> {
+        self.0
+            .borrow_mut()
+            .push(Request::OpenWeb(locator.as_str().into()));
+        Err(std::io::Error::other("Test link refusal"))
+    }
+
     fn ask_purge(&self, _: &Rc<SlintAdapter>, prompt: PromptId, key: String, title: String) {
         self.0.borrow_mut().push(Request::Purge(prompt, key, title));
     }
@@ -246,9 +258,11 @@ fn find_control(ui: &MainWindow, predicate: impl Fn(&ItemRc) -> bool) -> Option<
 /// The text input inside the control whose accessible label is `label`.
 pub(crate) fn field(ui: &MainWindow, label: &str) -> ItemRc {
     let owner = find_control(ui, |item| {
-        item.accessible_string_property(AccessibleStringProperty::Label)
-            .as_deref()
-            == Some(label)
+        item.accessible_role() == AccessibleRole::TextInput
+            && item
+                .accessible_string_property(AccessibleStringProperty::Label)
+                .as_deref()
+                == Some(label)
     })
     .unwrap_or_else(|| panic!("no control labelled {label}"));
     owner
@@ -945,7 +959,7 @@ fn clicking_a_recipe_row_selects_it() {
     let pointer = pointer.expect("second card must be reachable by scrolling");
     drag(ui, pointer, pointer);
     h.settle();
-    assert_eq!(ui.get_selected(), 1);
+    assert_eq!(ui.get_library_entry().row, 1);
     assert_eq!(ui.get_library_key(), expected_key);
 }
 
@@ -1540,7 +1554,7 @@ fn notes_return_stages_newlines_and_save_preserves_exact_multiline_text() {
     let ui = h.ui();
     h.workbench();
     h.settle();
-    let input = h.field("Custom recipe notes");
+    let input = h.field("Sound notes");
     let inner = WindowInner::from_pub(ui.window());
     inner.set_focus_item(&input, true, FocusReason::Programmatic);
     h.key("A");
@@ -1575,10 +1589,7 @@ fn notes_return_stages_newlines_and_save_preserves_exact_multiline_text() {
         .remove(0);
     let saved = h.store().load(&entry.key).unwrap().snapshot;
     assert_eq!(
-        auditorylab_presentation::recipe::snapshot_about(&(saved))
-            .unwrap()
-            .summary
-            .as_deref(),
+        saved.recipe().description().unwrap().notes.as_deref(),
         Some(text.as_str())
     );
 }
@@ -1700,10 +1711,7 @@ fn nominal_filter_callbacks_and_committed_draft_labels_use_production_bindings()
     ui.invoke_rhythm_filter(1, 1); // Delta and binaural.
     h.adapter.inspect(|w| {
         assert_eq!(
-            w.library_view()
-                .rows
-                .iter()
-                .map(|row| auditorylab_presentation::library::row(row, w.library_view().sort))
+            auditorylab_presentation::library::rows(&w.library_view().rows, w.library_view().sort)
                 .filter(|row| !row.key.is_empty())
                 .count(),
             1
@@ -1745,11 +1753,11 @@ fn catalog_callback_keeps_snapshot_identity_after_filter_reorders_rows() {
     let stale = ui.get_catalog().row_data(0).unwrap().entry;
     ui.invoke_rhythm_filter(1, 1);
     let selected = h.adapter.inspect(|w| w.selected().unwrap().id());
-    ui.invoke_select(stale.clone());
+    assert!(!ui.invoke_select(stale.clone()));
     assert_eq!(h.adapter.inspect(|w| w.selected().unwrap().id()), selected);
     ui.invoke_rhythm_filter(0, 0);
     let current = ui.get_library_entry();
-    ui.invoke_select(stale.clone());
+    assert!(!ui.invoke_select(stale));
     assert_eq!(ui.get_library_entry(), current);
 }
 
@@ -2306,7 +2314,7 @@ fn native_library_keyboard_has_one_tab_stop_and_keeps_selected_key_through_sort(
     let ui = h.ui();
     let label = ui
         .get_catalog()
-        .row_data(usize::try_from(ui.get_selected()).unwrap())
+        .row_data(usize::try_from(ui.get_library_entry().row).unwrap())
         .unwrap()
         .text;
     let row = labelled(ui, &label);
@@ -2328,14 +2336,14 @@ fn native_library_keyboard_has_one_tab_stop_and_keeps_selected_key_through_sort(
     h.key(Key::DownArrow);
     assert_ne!(ui.get_library_key(), first);
     let selected = ui.get_library_key();
-    assert_eq!(ui.get_focused_library_key(), selected);
+    assert_eq!(ui.get_focused_library_row(), selected);
     ui.invoke_collection_filter(1, sort_choice(ui, SortBy::Title));
     h.settle();
     assert_eq!(ui.get_library_key(), selected);
-    assert_eq!(ui.get_focused_library_key(), selected);
+    assert_eq!(ui.get_focused_library_row(), selected);
     h.key(Key::Tab);
     assert!(
-        ui.get_focused_library_key().is_empty(),
+        ui.get_focused_library_row().is_empty(),
         "Tab must leave the results instead of traversing every row"
     );
     assert!(!h.adapter.inspect(|w| w.audio_busy()));
@@ -2546,7 +2554,7 @@ fn first_selected_row_keeps_the_results_note_in_view_after_launch() {
     ui.window().set_size(slint::LogicalSize::new(1280.0, 932.0));
     h.settle();
     assert!(ui.get_library_alert().contains("incomplete"));
-    assert_eq!(ui.get_selected(), 0);
+    assert_eq!(ui.get_library_entry().row, 0);
     let note = labelled(ui, ui.get_library_alert().as_str());
     assert!(
         note.is_visible(),
@@ -2581,6 +2589,282 @@ fn first_selected_row_keeps_the_results_note_in_view_after_launch() {
             && origin.y + bounds.size.height <= view_origin.y + view.size.height,
         "the complete warning must fit the actual results viewport: {origin:?} {bounds:?} in {view_origin:?} {view:?}"
     );
+}
+
+#[test]
+fn compact_library_keyboard_restores_the_selected_row_or_focuses_empty_results_tools() {
+    use slint::private_unstable_api::re_exports::AccessibilityAction;
+    let h = Harness::new();
+    let ui = h.ui();
+    ui.set_monitor_open(false);
+    ui.window().set_size(slint::LogicalSize::new(800.0, 900.0));
+    h.settle();
+    assert!(ui.get_compact());
+
+    let activate_selected = || {
+        let row = ui
+            .get_catalog()
+            .row_data(usize::try_from(ui.get_library_entry().row).unwrap())
+            .unwrap();
+        labelled(ui, &row.text).accessible_action(&AccessibilityAction::Default);
+        h.settle();
+        assert!(ui.get_library_detail());
+    };
+    let selected = ui.get_selected_library_row();
+    activate_selected();
+    h.key(Key::Return);
+    h.settle();
+    assert!(!ui.get_library_detail());
+    assert_eq!(ui.get_focused_library_row(), selected);
+    h.key(Key::DownArrow);
+    assert_ne!(ui.get_selected_library_row(), selected);
+    assert_eq!(ui.get_focused_library_row(), ui.get_selected_library_row());
+
+    activate_selected();
+    action_button(ui, "Back to recipes").accessible_action(&AccessibilityAction::Default);
+    ui.invoke_search("no-recipe-matches-this-query".into());
+    h.settle();
+    assert!(!ui.get_library_detail());
+    assert!(ui.get_selected_library_row().is_empty());
+    h.key(Key::Return);
+    assert!(
+        ui.get_library_tools_open(),
+        "empty results should focus Filters"
+    );
+}
+
+#[test]
+fn compact_library_close_returns_focus_only_when_the_focused_details_disappear() {
+    use slint::private_unstable_api::re_exports::AccessibilityAction;
+    let h = Harness::new();
+    let ui = h.ui();
+    ui.set_monitor_open(false);
+    ui.window().set_size(slint::LogicalSize::new(800.0, 900.0));
+    let directory = tempfile::tempdir().unwrap();
+    let open = |id: &str, title: &str| {
+        let mut recipe = crate::test_recipes::silent(1.0, 0.01).into_builder();
+        recipe.document.id = id.parse().unwrap();
+        recipe.content.description = Some(auditorylab_app::core::provenance::Description {
+            title: title.into(),
+            notes: None,
+        });
+        let path = directory.path().join(format!("{title}.toml"));
+        let bytes = recipe.build().unwrap().to_toml().unwrap();
+        std::fs::write(&path, bytes.as_bytes()).unwrap();
+        ui.invoke_open_recipe();
+        answer_path(&h, &path);
+        h.wait_for_files();
+        (path, bytes)
+    };
+    let first = open("00000000-0000-4000-8000-000000000221", "First open sound");
+    let second = open("00000000-0000-4000-8000-000000000222", "Second open sound");
+    let enter_details = || {
+        let row = ui
+            .get_catalog()
+            .row_data(usize::try_from(ui.get_library_entry().row).unwrap())
+            .unwrap();
+        labelled(ui, &row.text).accessible_action(&AccessibilityAction::Default);
+        h.settle();
+        assert!(ui.get_library_detail());
+    };
+
+    enter_details();
+    let previous = ui.get_library_entry();
+    let window = WindowInner::from_pub(ui.window());
+    let close = action_button(ui, "Close open file");
+    window.set_focus_item(&close, true, FocusReason::Programmatic);
+    h.key(Key::Return);
+    assert!(ui.get_library_detail());
+    assert_eq!(ui.get_sound_title(), "First open sound");
+    assert!(!ui.invoke_close_open_file(previous));
+    assert!(ui.get_library_detail());
+    // The nonlast removal and stale address leave the Close button focused.
+    h.key(Key::Return);
+    assert!(!ui.get_library_detail());
+    assert!(!ui.get_has_results());
+    h.key(Key::Return);
+    assert!(
+        ui.get_library_tools_open(),
+        "last close should focus Filters"
+    );
+    ui.invoke_close_library_filters();
+    h.settle();
+
+    let _ = open("00000000-0000-4000-8000-000000000223", "Another open sound");
+    enter_details();
+    ui.invoke_focus_workspace_navigation();
+    h.settle();
+    let focus = window.focus_item.borrow().upgrade().unwrap();
+    action_button(ui, "Close open file").accessible_action(&AccessibilityAction::Default);
+    h.settle();
+    assert!(!ui.get_library_detail());
+    assert_eq!(window.focus_item.borrow().upgrade().as_ref(), Some(&focus));
+
+    let remaining = open("00000000-0000-4000-8000-000000000224", "Background sound");
+    enter_details();
+    ui.window()
+        .dispatch_event(WindowEvent::WindowActiveChanged(false));
+    let close = action_button(ui, "Close open file");
+    window.set_focus_item(&close, true, FocusReason::Programmatic);
+    close.accessible_action(&AccessibilityAction::Default);
+    h.settle();
+    assert!(!ui.get_library_detail());
+    ui.window()
+        .dispatch_event(WindowEvent::WindowActiveChanged(true));
+    h.settle();
+    let filters = action_button(ui, "Filters");
+    assert_ne!(
+        window.focus_item.borrow().upgrade().as_ref(),
+        Some(&filters)
+    );
+
+    for (path, bytes) in [first, second, remaining] {
+        assert_eq!(std::fs::read(path).unwrap(), bytes.as_bytes());
+    }
+}
+
+fn compact_library_with_two_managed_sounds() -> Harness {
+    use auditorylab_app::services::library::Mutation;
+
+    let h = Harness::new();
+    let ui = h.ui();
+    ui.set_monitor_open(false);
+    ui.window().set_size(slint::LogicalSize::new(800.0, 900.0));
+    for (id, title) in [
+        (
+            "00000000-0000-4000-8000-000000000221",
+            "First managed sound",
+        ),
+        (
+            "00000000-0000-4000-8000-000000000222",
+            "Second managed sound",
+        ),
+    ] {
+        let mut recipe = crate::test_recipes::silent(1.0, 0.01).into_builder();
+        recipe.document.id = id.parse().unwrap();
+        recipe.content.description = Some(auditorylab_app::core::provenance::Description {
+            title: title.into(),
+            notes: None,
+        });
+        let publication = h
+            .store()
+            .apply(
+                Mutation::Add(std::sync::Arc::new(recipe.build().unwrap())),
+                &auditorylab_app::job::Cancel::default(),
+            )
+            .unwrap();
+        assert_eq!(publication.diagnostics, []);
+    }
+    ui.invoke_refresh_library();
+    h.wait_for_files();
+    ui.invoke_collection_filter(2, 0);
+    h.wait_for_files();
+    h
+}
+
+#[test]
+fn compact_library_managed_removal_hands_off_focus_at_commit() {
+    use auditorylab_app::workspace::{JobOutcome, Response, WorkerFailure};
+    use slint::private_unstable_api::re_exports::AccessibilityAction;
+
+    let h = compact_library_with_two_managed_sounds();
+    let ui = h.ui();
+    let window = WindowInner::from_pub(ui.window());
+    let enter_details = || {
+        let row = ui
+            .get_catalog()
+            .row_data(usize::try_from(ui.get_library_entry().row).unwrap())
+            .unwrap();
+        labelled(ui, &row.text).accessible_action(&AccessibilityAction::Default);
+        h.settle();
+        assert!(ui.get_library_detail());
+    };
+    let activate = |name| {
+        let button = action_button(ui, name);
+        window.set_focus_item(&button, true, FocusReason::Programmatic);
+        let focus = window.focus_item.borrow().upgrade().unwrap();
+        h.key(Key::Return);
+        let [job]: [Job; 1] = h.adapter.take_jobs().try_into().ok().unwrap();
+        assert!(ui.get_library_detail(), "admission must retain Details");
+        (focus, job)
+    };
+    let finish = |job: Job| {
+        h.adapter.deliver(job.execute(|_| unreachable!()));
+        h.wait_for_files();
+        h.settle();
+    };
+    let assert_filter_focus = || {
+        h.key(Key::Return);
+        assert!(
+            ui.get_library_tools_open(),
+            "Return should activate Filters"
+        );
+        ui.invoke_close_library_filters();
+        h.settle();
+    };
+    let trash = "Move saved entry to Trash";
+
+    enter_details();
+    let (button, job) = activate(trash);
+    h.adapter.deliver(Response::Finished {
+        job: job.id(),
+        outcome: JobOutcome::Failed(WorkerFailure::Panicked),
+    });
+    h.settle();
+    assert!(ui.get_library_detail());
+    assert_eq!(
+        window.focus_item.borrow().upgrade(),
+        Some(button),
+        "failed write"
+    );
+
+    let (button, job) = activate(trash);
+    finish(job);
+    assert!(ui.get_library_detail(), "nonlast removal keeps Details");
+    assert_eq!(
+        window.focus_item.borrow().upgrade(),
+        Some(button),
+        "nonlast write"
+    );
+
+    let (_, job) = activate(trash);
+    let title = ui.get_sound_title();
+    finish(job);
+    assert!(!ui.get_library_detail());
+    assert_filter_focus();
+
+    ui.invoke_collection_filter(4, 0);
+    ui.invoke_search(title);
+    h.wait_for_files();
+    enter_details();
+    let (_, job) = activate("Restore from Trash");
+    finish(job);
+    assert!(!ui.get_library_detail());
+    assert_filter_focus();
+
+    ui.invoke_collection_filter(2, 0);
+    h.wait_for_files();
+    enter_details();
+    let (_, job) = activate(trash);
+    ui.invoke_focus_workspace_navigation();
+    h.settle();
+    let navigation = window.focus_item.borrow().upgrade().unwrap();
+    finish(job);
+    assert!(!ui.get_library_detail());
+    assert_eq!(window.focus_item.borrow().upgrade(), Some(navigation));
+
+    ui.invoke_collection_filter(4, 0);
+    h.wait_for_files();
+    enter_details();
+    let (_, job) = activate("Restore from Trash");
+    h.workbench();
+    let workbench_focus = window.focus_item.borrow().upgrade();
+    finish(job);
+    assert_eq!(
+        h.adapter.inspect(|workspace| workspace.view()),
+        View::Workbench
+    );
+    assert_eq!(window.focus_item.borrow().upgrade(), workbench_focus);
 }
 
 #[test]
@@ -3055,9 +3339,14 @@ fn wide_library_navigation_uses_real_shared_filters_and_structured_cards() {
 }
 
 #[test]
-fn wide_library_group_headings_have_no_selectable_identity() {
+fn library_virtual_rows_are_text_and_cannot_open_compact_details() {
+    use slint::private_unstable_api::re_exports::AccessibilityAction;
     let h = Harness::new();
     let ui = h.ui();
+    let record = "00000000-0000-4000-8000-000000000230.toml";
+    std::fs::write(h.store().path().join("recipes").join(record), b"broken").unwrap();
+    ui.invoke_refresh_library();
+    h.wait_for_files();
     ui.set_monitor_open(false);
     ui.window().set_size(slint::LogicalSize::new(1440.0, 900.0));
     ui.invoke_more_filters(
@@ -3088,10 +3377,135 @@ fn wide_library_group_headings_have_no_selectable_identity() {
             .filter(|row| row.binding.is_empty())
             .all(|row| row.collection.is_empty() && row.duration.is_empty())
     );
+    for row in rows.iter().filter(|row| row.binding.is_empty()) {
+        let item = labelled(ui, &row.text);
+        assert!(
+            item.supported_accessibility_actions().is_empty(),
+            "{}",
+            row.text
+        );
+    }
+    assert!(
+        rows.iter()
+            .any(|row| row.text.starts_with("Unreadable storage entries"))
+    );
+    assert!(rows.iter().any(|row| {
+        row.text
+            .starts_with(&format!("Needs review · recipes/{record}"))
+    }));
+
+    ui.window().set_size(slint::LogicalSize::new(800.0, 900.0));
+    h.settle();
+    assert!(ui.get_compact());
     let before = ui.get_library_key();
-    ui.invoke_select(crate::generated::EntryAddress::default());
+    assert!(!ui.invoke_select(crate::generated::EntryAddress::default()));
+    assert_eq!(ui.get_library_key(), before);
+    let group = rows
+        .iter()
+        .find(|row| row.text.contains("unique sound"))
+        .unwrap();
+    let heading = reveal_library_control(&h, &group.text);
+    heading.accessible_action(&AccessibilityAction::Default);
+    let position = centre(&heading);
+    drag(ui, position, position);
+    h.settle();
+    assert!(!ui.get_library_detail());
+    assert_eq!(ui.get_library_key(), before);
+    let selected = rows
+        .row_data(usize::try_from(ui.get_library_entry().row).unwrap())
+        .unwrap();
+    reveal_library_control(&h, &selected.text).accessible_action(&AccessibilityAction::Default);
+    h.settle();
+    assert!(ui.get_library_detail());
     assert_eq!(ui.get_library_key(), before);
     assert!(!h.adapter.inspect(|w| w.audio_busy()));
+}
+
+#[test]
+fn grouped_library_selection_tracks_the_occurrence_through_navigation_and_sort() {
+    let h = Harness::new();
+    let ui = h.ui();
+    let directory = tempfile::tempdir().unwrap();
+    let catalog = auditorylab_app::services::catalog().unwrap();
+    let mut recipe = catalog
+        .iter()
+        .find(|snapshot| !snapshot.recipe().evidence().is_empty())
+        .unwrap()
+        .recipe()
+        .clone()
+        .into_builder();
+    let mut evidence = recipe.content.evidence[0].clone();
+    let mut source = recipe
+        .content
+        .sources
+        .iter()
+        .find(|source| source.key == evidence.source)
+        .unwrap()
+        .clone();
+    source.key = "second-study".into();
+    source.doi = Some("10.1000/selection-fixture".into());
+    source.url = None;
+    evidence.source.clone_from(&source.key);
+    recipe.content.sources.push(source);
+    recipe.content.evidence.push(evidence);
+    let open = |id: &str, title: &str| {
+        let mut recipe = recipe.clone();
+        recipe.document.id = id.parse().unwrap();
+        recipe.content.description.as_mut().unwrap().title = title.into();
+        let path = directory.path().join(format!("{title}.toml"));
+        std::fs::write(&path, recipe.build().unwrap().to_toml().unwrap()).unwrap();
+        ui.invoke_open_recipe();
+        answer_path(&h, &path);
+        h.wait_for_files();
+    };
+    open("00000000-0000-4000-8000-000000000221", "Reference tone");
+    let query = |group_by, direction| {
+        let mut query = h
+            .adapter
+            .inspect(|workspace| workspace.catalog_query().clone());
+        query.group_by = group_by;
+        query.sort = SortBy::Title;
+        query.direction = Some(direction);
+        h.adapter
+            .command(|workspace| {
+                workspace.apply(Command::Library(LibraryCommand::SetQuery(Box::new(query))))
+            })
+            .unwrap()
+            .unwrap();
+        h.settle();
+    };
+    query(GroupBy::Study, Direction::Asc);
+    let entries = ui
+        .get_catalog()
+        .iter()
+        .filter(|row| row.title == "Reference tone")
+        .collect::<Vec<_>>();
+    assert_eq!(entries.len(), 2);
+    assert_ne!(entries[0].occurrence, entries[1].occurrence);
+    let key = ui.get_library_key();
+    ui.invoke_select(entries[1].entry.clone());
+    assert_eq!(ui.get_selected_library_row(), entries[1].occurrence);
+    assert_eq!(ui.get_library_key(), key);
+    ui.invoke_navigate_library(-1);
+    assert_eq!(ui.get_selected_library_row(), entries[0].occurrence);
+    ui.invoke_navigate_library(1);
+    assert_eq!(ui.get_selected_library_row(), entries[1].occurrence);
+    open("00000000-0000-4000-8000-000000000222", "Z companion");
+    ui.invoke_select(
+        ui.get_catalog()
+            .iter()
+            .find(|row| row.occurrence == entries[1].occurrence)
+            .unwrap()
+            .entry,
+    );
+    let previous = ui.get_library_entry().row;
+    query(GroupBy::Study, Direction::Desc);
+    assert_ne!(ui.get_library_entry().row, previous);
+    assert_eq!(ui.get_selected_library_row(), entries[1].occurrence);
+    assert_eq!(ui.get_library_key(), key);
+    query(GroupBy::None, Direction::Desc);
+    assert_eq!(ui.get_selected_library_row(), key);
+    assert_eq!(ui.get_library_key(), key);
 }
 
 // Exercise presentation geometry without claiming a running audio device or worker.
@@ -3506,6 +3920,241 @@ fn library_ux_preview_reveals_monitor_and_quiet_rows_preserve_identity() {
     assert!(ui.get_monitor_open());
     assert_eq!(ui.get_library_key(), selected);
     assert!(!h.adapter.inspect(|w| w.audio_busy()));
+}
+
+#[test]
+fn library_keeps_own_notes_current_research_and_recipe_details_independent() {
+    use slint::private_unstable_api::re_exports::AccessibilityAction;
+    let h = Harness::new();
+    let ui = h.ui();
+    ui.set_monitor_open(false);
+    ui.window().set_size(slint::LogicalSize::new(1440.0, 900.0));
+    h.settle();
+    let visible_label = |label| {
+        find_control(ui, |item| {
+            item.is_visible()
+                && item.is_accessible()
+                && item
+                    .accessible_string_property(AccessibleStringProperty::Label)
+                    .as_deref()
+                    == Some(label)
+        })
+        .is_some()
+    };
+    ui.invoke_collection_filter(2, 0);
+    h.settle();
+    assert!(!visible_label("Recipe details…"));
+
+    let directory = tempfile::tempdir().unwrap();
+    let open = |name: &str, text: &str| {
+        let path = directory.path().join(name);
+        std::fs::write(&path, text).unwrap();
+        ui.invoke_open_recipe();
+        answer_path(&h, &path);
+        h.wait_for_files();
+        h.settle();
+    };
+    let custom = include_str!("../../core/tests/fixtures/recipes/steady-control.toml");
+    let note = "Design fixture, not a clinical claim.";
+    open("custom.toml", custom);
+    assert_eq!(ui.get_sound_notes(), note);
+    assert!(visible_label("Sound notes"));
+    assert!(visible_label(note));
+    assert!(!visible_label("What was studied"));
+    assert!(visible_label("Recipe details…"));
+    ui.invoke_add_to_library(ui.get_library_entry());
+    h.wait_for_files();
+    ui.invoke_collection_filter(2, 0);
+    h.wait_for_files();
+    h.settle();
+    assert!(visible_label(note));
+    assert!(!visible_label("What was studied"));
+
+    let ancestor = include_str!("../../core/tests/fixtures/recipes/custom-derived-pair.toml");
+    let without_notes = |text: &str| {
+        text.lines()
+            .filter(|line| !line.starts_with("notes = "))
+            .collect::<Vec<_>>()
+            .join("\n")
+    };
+    open(
+        "notes-free.toml",
+        &without_notes(custom).replace(
+            "00000000-0000-4000-8000-000000000102",
+            "00000000-0000-4000-8000-000000000202",
+        ),
+    );
+    assert!(!visible_label("Sound notes"));
+    assert!(!visible_label("What was studied"));
+    assert!(visible_label("Recipe details…"));
+
+    let ancestor = without_notes(ancestor);
+    open("ancestor.toml", &ancestor);
+    assert!(!visible_label("Sound notes"));
+    assert!(!visible_label("What was studied"));
+    assert!(!ui.get_can_open_study());
+    action_button(ui, "Recipe details…").accessible_action(&AccessibilityAction::Default);
+    assert!(h.windows.details.window().is_visible());
+    let content = h.windows.details.get_content();
+    assert!(content.contains("Further evidence"));
+    assert!(content.contains("retained as ancestor context only"));
+    h.windows.details.invoke_dismiss();
+
+    open(
+        "source-only.toml",
+        &ancestor.split_once("[[evidence]]").unwrap().0.replace(
+            "00000000-0000-4000-8000-000000000001",
+            "00000000-0000-4000-8000-000000000201",
+        ),
+    );
+    assert!(!visible_label("What was studied"));
+    assert!(!ui.get_can_open_study());
+    action_button(ui, "Recipe details…").accessible_action(&AccessibilityAction::Default);
+    assert!(
+        h.windows
+            .details
+            .get_content()
+            .contains("Further source (Ioannou 2015)")
+    );
+    h.windows.details.invoke_dismiss();
+
+    open(
+        "current.toml",
+        include_str!("../../core/tests/fixtures/recipes/ioannou-2015-binaural-40-hz.toml"),
+    );
+    assert!(visible_label("Sound notes"));
+    assert!(visible_label(
+        "Selected study sound condition. Requires separate left/right presentation."
+    ));
+    assert!(visible_label("What was studied"));
+    assert!(ui.get_can_open_study());
+    assert!(reveal_library_control(&h, "Open study source").is_accessible());
+}
+
+#[test]
+fn details_citations_follow_the_displayed_snapshot() {
+    let h = Harness::new();
+    let ui = h.ui();
+    let directory = tempfile::tempdir().unwrap();
+    let select = |name: &str, text: &str| {
+        let path = directory.path().join(name);
+        std::fs::write(&path, text).unwrap();
+        ui.invoke_open_recipe();
+        answer_path(&h, &path);
+        h.wait_for_files();
+        h.settle();
+    };
+    let details = &h.windows.details;
+    let actions = || {
+        let model = details.get_citations();
+        model
+            .iter()
+            .map(|action| (action.label.to_string(), action.url.to_string()))
+            .collect::<Vec<_>>()
+    };
+    select(
+        "notes.toml",
+        include_str!("../../core/tests/fixtures/recipes/steady-control.toml"),
+    );
+    ui.invoke_show_recipe_details();
+    assert!(details.window().is_visible());
+    assert_eq!(details.get_citations().row_count(), 0);
+
+    select(
+        "ancestor.toml",
+        include_str!("../../core/tests/fixtures/recipes/custom-derived-pair.toml"),
+    );
+    assert_eq!(details.get_citations().row_count(), 0);
+    ui.invoke_show_recipe_details();
+    let ancestor = actions();
+    assert_eq!(
+        ancestor,
+        [(
+            "Open source: Ioannou 2015".to_owned(),
+            "https://journals.plos.org/plosone/article?id=10.1371/journal.pone.0129486".to_owned(),
+        )]
+    );
+
+    select(
+        "current.toml",
+        &include_str!(
+            "../../core/tests/fixtures/canonical/catalog/ioannou-2015-binaural-40-hz.toml"
+        )
+        .replace(
+            "doi = \"10.1371/journal.pone.0129486\"",
+            "doi = \"https://doi.org/10.1000/.%2E\"",
+        )
+        .replace("url = \"https://doi.org/10.1371/journal.pone.0129486\"", ""),
+    );
+    assert_eq!(actions(), ancestor);
+    ui.invoke_show_recipe_details();
+    assert_eq!(
+        actions(),
+        [
+            (
+                "Open source: Ioannou et al. 2015".to_owned(),
+                "https://doi.org/10.1000%2F.%2e".to_owned()
+            ),
+            (
+                "Open source: Ingendoh et al. 2023".to_owned(),
+                "https://doi.org/10.1371/journal.pone.0286023".to_owned()
+            ),
+        ]
+    );
+    let before = h.requests.borrow().len();
+    ui.invoke_open_study();
+    details.invoke_open_citation(0);
+    details.invoke_open_citation(1);
+    assert_eq!(
+        h.requests.borrow()[before..],
+        [
+            Request::OpenWeb("https://doi.org/10.1000%2F.%2e".into()),
+            Request::OpenWeb("https://doi.org/10.1000%2F.%2e".into()),
+            Request::OpenWeb("https://doi.org/10.1371/journal.pone.0286023".into()),
+        ]
+    );
+    assert!(ui.get_reference_error().contains("Test link refusal"));
+    assert!(details.get_reference_error().contains("Test link refusal"));
+    ui.invoke_show_diagnostics();
+    assert_eq!(details.get_citations().row_count(), 0);
+    assert_eq!(details.get_reference_error(), "");
+    details.invoke_dismiss();
+}
+
+#[test]
+fn imported_resolver_locator_reaches_library_and_details_actions() {
+    let h = Harness::new();
+    let ui = h.ui();
+    let fixture = tempfile::tempdir().unwrap();
+    let path = fixture.path().join("resolver.toml");
+    let pasted = "https://doi.org:443/10.1000/a/../b?Source=Example#Fig1";
+    let locator = "https://doi.org:443/10.1000/a%2F..%2Fb?Source=Example#Fig1";
+    let recipe = include_str!(
+        "../../core/tests/fixtures/canonical/catalog/ioannou-2015-binaural-40-hz.toml"
+    )
+    .replace(
+        "doi = \"10.1371/journal.pone.0129486\"\nurl = \"https://doi.org/10.1371/journal.pone.0129486\"",
+        &format!("doi = \"{pasted}\""),
+    );
+    std::fs::write(&path, recipe).unwrap();
+    ui.invoke_open_recipe();
+    answer_path(&h, &path);
+    h.wait_for_files();
+    h.settle();
+    assert!(ui.get_can_open_study());
+
+    let before = h.requests.borrow().len();
+    ui.invoke_open_study();
+    ui.invoke_show_recipe_details();
+    h.windows.details.invoke_open_citation(0);
+    assert_eq!(
+        h.requests.borrow()[before..],
+        [
+            Request::OpenWeb(locator.into()),
+            Request::OpenWeb(locator.into())
+        ]
+    );
+    h.windows.details.invoke_dismiss();
 }
 
 #[test]
@@ -4344,28 +4993,38 @@ fn assert_large_text_catalog_row(h: &Harness) {
     let ui = h.ui();
     ui.set_ui_size(26.0);
     h.settle();
-    let label = ui.get_catalog().row_data(0).unwrap().text;
-    assert!(label.contains("Duration") && label.contains("Created: Unknown"));
-    let row = labelled(ui, &label);
+    let first = ui.get_catalog().row_data(0).unwrap();
+    assert!(first.text.contains("Duration") && first.text.contains("Created: Unknown"));
+    let row = labelled(ui, &first.text);
     let row_rect = row.geometry();
+    let row_origin = row.map_to_native_window(row_rect.origin);
     assert!(
         row_rect.size.width <= 800.0 && row_rect.size.height >= 26.0 * 3.5,
         "multi-line row grows rather than clipping its new metadata"
     );
-    let child = row.visit_descendants(|item| {
+    // The accessible interaction and the painted title are siblings.
+    let title = labelled(ui, "Library results").visit_descendants(|item| {
+        let rect = item.geometry();
+        let origin = item.map_to_native_window(rect.origin);
         if item
             .accessible_string_property(AccessibleStringProperty::Label)
             .as_deref()
-            == Some(ui.get_catalog().row_data(0).unwrap().title.as_str())
-            && item.geometry().size.width < row_rect.size.width
+            == Some(first.title.as_str())
+            && origin.x >= row_origin.x
+            && origin.y >= row_origin.y
+            && origin.x + rect.size.width <= row_origin.x + row_rect.size.width
+            && origin.y + rect.size.height <= row_origin.y + row_rect.size.height
+            && rect.size.width < row_rect.size.width
         {
             ControlFlow::Break(item.clone())
         } else {
             ControlFlow::Continue(())
         }
     });
-    let child = child.expect("wrapped row text is present within the row");
-    assert!(child.geometry().size.height <= row_rect.size.height);
+    assert!(
+        title.is_some(),
+        "wrapped row text is present within the row"
+    );
 }
 
 fn assert_evidence_date_filters(h: &Harness) {
@@ -4926,7 +5585,7 @@ fn workbench_and_library_show_every_section_without_disclosures() {
         Vec::<slint::SharedString>::new(),
         "Workbench"
     );
-    for label in ["Custom recipe notes", "Saved duration", "Add steady tone"] {
+    for label in ["Sound notes", "Saved duration", "Add steady tone"] {
         assert!(
             reveal_library_control(&h, label).is_visible(),
             "{label} shows without a toggle"

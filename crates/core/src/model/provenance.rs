@@ -37,6 +37,28 @@ pub struct BibliographySource {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub url: Option<String>,
 }
+
+impl BibliographySource {
+    pub(crate) fn normalize_doi(&mut self) {
+        if let Some((doi, resolver)) = self.doi.as_deref().and_then(doi_input) {
+            if self.url.is_none() {
+                self.url = resolver.and_then(|resolver| resolver.decorated_locator(&doi));
+            }
+            self.doi = Some(doi);
+        }
+    }
+
+    /// Locate the source, preferring its explicit URL over the DOI resolver.
+    #[must_use]
+    pub fn locator(&self) -> Option<HttpLocator> {
+        if let Some(url) = self.url.as_deref() {
+            return HttpLocator::new(url);
+        }
+
+        let path = doi_resolver_path(self.doi.as_deref()?)?;
+        HttpLocator::new(&format!("https://doi.org/{path}"))
+    }
+}
 /// Which authored content an evidence declaration concerns.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum EvidenceScope {
@@ -178,7 +200,7 @@ pub fn validate(
             });
         }
         if let Some(url) = &source.url {
-            if !(url.starts_with("https://") || url.starts_with("http://")) {
+            if http_address(url).is_none() {
                 return Err(E::UrlScheme {
                     key: source.key.clone(),
                     url: url.clone(),
@@ -237,19 +259,7 @@ impl HttpLocator {
     /// Refuse whitespace/control characters and absent or invalid HTTP authorities.
     #[must_use]
     pub fn new(text: &str) -> Option<Self> {
-        if !(text.starts_with("http://") || text.starts_with("https://"))
-            || text.chars().any(|c| c.is_whitespace() || c.is_control())
-        {
-            return None;
-        }
-        // WHATWG parsing accepts missing slashes; require an authored authority
-        // before parsing so normalization cannot turn a path into the host.
-        let authority = text.split_once("://")?.1.split(['/', '?', '#']).next()?;
-        if authority.is_empty() || authority.contains('\\') {
-            return None;
-        }
-        let parsed = url::Url::parse(text).ok()?;
-        parsed.host_str().filter(|host| !host.is_empty())?;
+        parse_http_url(text)?;
         Some(Self(text.into()))
     }
     /// Original valid authored text, without parser normalization.
@@ -259,23 +269,213 @@ impl HttpLocator {
     }
 }
 
-/// Normalize DOI identity without rewriting the displayed citation.
+fn http_address(text: &str) -> Option<&str> {
+    let (scheme, address) = text.split_once("://")?;
+    (scheme.eq_ignore_ascii_case("https") || scheme.eq_ignore_ascii_case("http")).then_some(address)
+}
+
+fn parse_http_url(text: &str) -> Option<url::Url> {
+    if text.chars().any(|c| c.is_whitespace() || c.is_control()) {
+        return None;
+    }
+    // WHATWG parsing accepts missing slashes; require an authored authority
+    // before parsing so normalization cannot turn a path into the host.
+    let authority = http_address(text)?.split(['/', '?', '#']).next()?;
+    if authority.is_empty() || authority.contains('\\') {
+        return None;
+    }
+    let parsed = url::Url::parse(text).ok()?;
+    parsed.host_str().filter(|host| !host.is_empty())?;
+    Some(parsed)
+}
+
+/// Normalize DOI identity. For a doi.org URL, only the path contributes to the identity.
 #[must_use]
 pub fn normalize_doi(doi: &str) -> Option<String> {
-    let normalized = doi.trim().to_ascii_lowercase();
-    let value = normalized
-        .strip_prefix("https://doi.org/")
-        .or_else(|| normalized.strip_prefix("http://doi.org/"))
-        .or_else(|| normalized.strip_prefix("doi:"))
-        .unwrap_or(&normalized)
-        .trim();
+    doi_input(doi).map(|(identity, _)| identity)
+}
+
+/// A parsed DOI or resolver URL for matching against stored bibliography identities.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub struct DoiIdentity(String);
+
+impl DoiIdentity {
+    /// Parse a DOI selector using the same identity rules as recipe input.
+    #[must_use]
+    pub fn parse(selector: &str) -> Option<Self> {
+        Self::from_stored(&normalize_doi(selector)?)
+    }
+
+    /// Canonical study identity for a stored DOI, without rewriting the recipe.
+    #[must_use]
+    pub fn from_stored(doi: &str) -> Option<Self> {
+        use core::fmt::Write as _;
+        if !doi.contains('%') {
+            doi_parts(doi)?;
+            return Some(Self(doi.to_ascii_lowercase()));
+        }
+
+        // Compare what the generated URL identifies. Escape literal percent
+        // signs and non-displayable bytes so the resulting key is reversible.
+        let path = doi_resolver_path(doi)?;
+        let bytes: Vec<_> = resolver_path_bytes(&path).collect();
+        let mut key = String::new();
+        for chunk in bytes.utf8_chunks() {
+            for character in chunk.valid().chars() {
+                if character == '%' || character.is_control() || character.is_whitespace() {
+                    for byte in character.encode_utf8(&mut [0; 4]).bytes() {
+                        let _ = write!(key, "%{byte:02x}");
+                    }
+                } else {
+                    key.push(character);
+                }
+            }
+            for byte in chunk.invalid() {
+                let _ = write!(key, "%{byte:02x}");
+            }
+        }
+        Some(Self(key))
+    }
+
+    /// Stable text for displaying and identifying a DOI study group.
+    #[must_use]
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+
+    /// Match a stored DOI without changing its spelling.
+    #[must_use]
+    pub fn matches(&self, stored: &str) -> bool {
+        if stored.contains('%') {
+            Self::from_stored(stored).as_ref() == Some(self)
+        } else {
+            self.0.eq_ignore_ascii_case(stored)
+        }
+    }
+}
+
+/// Match a study selector against a stored DOI without changing its spelling.
+#[must_use]
+pub fn matches_doi(selector: &str, stored: &str) -> bool {
+    DoiIdentity::parse(selector).is_some_and(|identity| identity.matches(stored))
+}
+
+fn resolver_path_bytes(path: &str) -> impl Iterator<Item = u8> + '_ {
+    let mut remaining = path.as_bytes();
+    core::iter::from_fn(move || {
+        let (&first, rest) = remaining.split_first()?;
+        if first == b'%'
+            && let Some(hex) = remaining.get(1..3)
+            && let Ok(hex) = core::str::from_utf8(hex)
+            && let Ok(byte) = u8::from_str_radix(hex, 16)
+        {
+            remaining = &remaining[3..];
+            Some(byte.to_ascii_lowercase())
+        } else {
+            remaining = rest;
+            Some(first.to_ascii_lowercase())
+        }
+    })
+}
+
+struct ResolverInput<'a> {
+    origin: &'a str,
+    path: &'a str,
+    tail: &'a str,
+}
+
+impl<'a> ResolverInput<'a> {
+    fn parse(input: &'a str) -> Option<Self> {
+        let (authority, path_and_tail) = http_address(input)?.split_once('/')?;
+        let url = parse_http_url(input)?;
+        if authority.contains(['@', '?', '#'])
+            || url.host_str() != Some("doi.org")
+            || url.port().is_some()
+        {
+            return None;
+        }
+        // Use the authored path. The URL parser may already have removed a
+        // dot segment, which can be part of the actual DOI.
+        let (path, tail) = path_and_tail.split_at(
+            path_and_tail
+                .find(['?', '#'])
+                .unwrap_or(path_and_tail.len()),
+        );
+        Some(Self {
+            origin: input.strip_suffix(path_and_tail)?,
+            path,
+            tail,
+        })
+    }
+
+    fn decorated_locator(&self, identity: &str) -> Option<String> {
+        if self.tail.is_empty() {
+            return None;
+        }
+        if self.path.contains('\\') || self.path.split('/').any(is_dot_segment) {
+            let path = doi_resolver_path(identity)?;
+            return Some(format!("{}{path}{}", self.origin, self.tail));
+        }
+        Some(format!("{}{}{}", self.origin, self.path, self.tail))
+    }
+}
+
+fn doi_input(input: &str) -> Option<(String, Option<ResolverInput<'_>>)> {
+    if input.chars().any(char::is_control) {
+        return None;
+    }
+    let input = input.trim();
+    let resolver = ResolverInput::parse(input);
+    let identity = if let Some(resolver) = &resolver {
+        // An explicitly authored resolver URL can use our escaped separators.
+        // Decode those once without changing other legacy percent triplets.
+        resolver.path.to_ascii_lowercase().replace("%2f", "/")
+    } else if let Some((prefix, value)) = input.split_once(':')
+        && prefix.eq_ignore_ascii_case("doi")
+    {
+        value.trim().to_ascii_lowercase()
+    } else {
+        input.to_ascii_lowercase()
+    };
+    doi_parts(&identity)?;
+    Some((identity, resolver))
+}
+
+fn doi_parts(value: &str) -> Option<(&str, &str)> {
     let (prefix, suffix) = value.split_once('/')?;
     (prefix.starts_with("10.")
         && prefix[3..].bytes().all(|b| b.is_ascii_digit())
         && prefix.len() > 3
         && !suffix.is_empty()
-        && !value.chars().any(char::is_whitespace))
-    .then(|| value.into())
+        && !value.chars().any(|c| c.is_whitespace() || c.is_control()))
+    .then_some((prefix, suffix))
+}
+
+fn is_dot_segment(segment: &str) -> bool {
+    [".", "..", "%2e", ".%2e", "%2e.", "%2e%2e"]
+        .iter()
+        .any(|dot| segment.eq_ignore_ascii_case(dot))
+}
+
+fn doi_resolver_path(doi: &str) -> Option<String> {
+    use core::fmt::Write as _;
+    let (prefix, suffix) = doi_parts(doi)?;
+    // A standalone dot suffix could shorten the browser path. Encode the
+    // prefix separator in that case, and encode internal suffix slashes.
+    let separator = if is_dot_segment(suffix) { "%2F" } else { "/" };
+    let mut path = format!("{prefix}{separator}");
+    for (index, byte) in suffix.bytes().enumerate() {
+        if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'.' | b'_' | b'~')
+            // Preserve schema 5's resolver interpretation of percent triplets.
+            || byte == b'%' && suffix.as_bytes().get(index + 1..index + 3)
+                .is_some_and(|escape| escape.iter().all(u8::is_ascii_hexdigit))
+        {
+            path.push(char::from(byte));
+        } else {
+            let _ = write!(path, "%{byte:02X}");
+        }
+    }
+    Some(path)
 }
 
 crate::vocabulary::vocabulary! { Population,"population" {
@@ -312,6 +512,124 @@ crate::vocabulary::vocabulary! { Measure,"measure" {
 #[cfg(test)]
 mod locator_tests {
     use super::*;
+
+    #[test]
+    fn authored_resolver_paths_survive_browser_parsing_and_round_trip_as_study_selectors() {
+        let mut source = BibliographySource {
+            key: "source".into(),
+            label: "Source".into(),
+            citation: "Synthetic bibliography entry.".into(),
+            doi: None,
+            url: None,
+        };
+        let origin = "https://doi.org:443/";
+        for (authored_path, identity, protected_path) in [
+            ("10.1000/a/../b", "10.1000/a/../b", "10.1000/a%2F..%2Fb"),
+            ("10.1000/%2e", "10.1000/%2e", "10.1000%2F%2e"),
+            ("10.1000/.%2e", "10.1000/.%2e", "10.1000%2F.%2e"),
+            ("10.1000%2F.%2e", "10.1000/.%2e", "10.1000%2F.%2e"),
+            ("10.1000/A%252F", "10.1000/a%252f", "10.1000/A%252F"),
+        ] {
+            let tail = "?source=Example#Fig1";
+            source.doi = Some(format!("{origin}{authored_path}{tail}"));
+            source.url = None;
+            source.normalize_doi();
+            assert_eq!(source.doi.as_deref(), Some(identity));
+            let inferred = source.locator().unwrap();
+            assert_eq!(inferred.as_str(), format!("{origin}{protected_path}{tail}"));
+            let parsed = url::Url::parse(inferred.as_str()).unwrap();
+            assert_eq!(parsed.path(), format!("/{protected_path}"));
+            assert_eq!(parsed.query(), Some("source=Example"));
+            assert_eq!(parsed.fragment(), Some("Fig1"));
+            assert!(matches_doi(inferred.as_str(), identity));
+
+            source.url = None;
+            assert!(matches_doi(source.locator().unwrap().as_str(), identity));
+        }
+        source.doi = Some(format!("{origin}10.1000/a/../b?source=Example#Fig1"));
+        let explicit = "https://doi.org/10.1000/a/../b?source=Explicit#Original";
+        source.url = Some(explicit.into());
+        source.normalize_doi();
+        assert_eq!(source.locator().unwrap().as_str(), explicit);
+
+        assert!(matches_doi("10.1000/..", "10.1000/.%2e"));
+        assert!(matches_doi(
+            "https://doi.org/10.1000/a%2F..%2Fb",
+            "10.1000/a%2f..%2fb"
+        ));
+        assert!(matches_doi(
+            "https://doi.org/10.1000/caf%C3%A9",
+            "10.1000/café"
+        ));
+        assert!(matches_doi("https://doi.org/10.1000/a%23b", "10.1000/a#b"));
+        assert!(matches_doi("https://doi.org/10.1000/a%5Cb", "10.1000/a\\b"));
+        assert!(!matches_doi(
+            "https://doi.org/10.1000/a%252Fb",
+            "10.1000/a/b"
+        ));
+    }
+
+    #[test]
+    fn doi_validation_and_locator_reject_control_characters_and_wrong_origins() {
+        for input in [
+            "https://doi.org:444/10.1000/a",
+            "https://doi.org.evil.test/10.1000/a",
+            "https://name@doi.org/10.1000/a",
+            "https://@doi.org/10.1000/a",
+            "https://doi.org@evil.test/10.1000/a",
+            "https://doi.org./10.1000/a",
+            "10.1000/with\u{7f}control",
+            "10.1000/with\u{0085}control",
+        ] {
+            assert_eq!(normalize_doi(input), None, "{input:?}");
+        }
+        let source = BibliographySource {
+            key: "source".into(),
+            label: "Source".into(),
+            citation: "Synthetic bibliography entry.".into(),
+            doi: Some("10.1000/with\u{7f}control".into()),
+            url: None,
+        };
+        assert!(source.locator().is_none());
+        assert!(matches!(
+            validate(&[source], &[], &[]),
+            Err(crate::ContractError::InvalidDoi { .. })
+        ));
+    }
+
+    #[test]
+    fn resolver_keeps_dot_segments_unicode_and_explicit_addresses() {
+        let mut source = BibliographySource {
+            key: "source".into(),
+            label: "Source".into(),
+            citation: "Synthetic bibliography entry.".into(),
+            doi: None,
+            url: None,
+        };
+        for (doi, path) in [
+            ("10.1000/a/../b", "/10.1000/a%2F..%2Fb"),
+            ("10.1000/..", "/10.1000%2F.."),
+            ("10.1000/%2e", "/10.1000%2F%2e"),
+            ("10.1000/.%2e", "/10.1000%2F.%2e"),
+            ("10.1000/%2E.", "/10.1000%2F%2E."),
+            ("10.1000/%2e%2E", "/10.1000%2F%2e%2E"),
+            ("10.1000/%252e", "/10.1000/%252e"),
+            ("10.1000/café", "/10.1000/caf%C3%A9"),
+            ("10.1000/res#test?", "/10.1000/res%23test%3F"),
+            ("10.1000/a%23b", "/10.1000/a%23b"),
+        ] {
+            source.doi = Some(doi.into());
+            let locator = source.locator().unwrap();
+            let url = url::Url::parse(locator.as_str()).unwrap();
+            assert_eq!(url.path(), path);
+            assert_eq!(url.query(), None);
+            assert_eq!(url.fragment(), None);
+        }
+        let explicit = "https://Example.COM/A%23B?Q=one";
+        source.url = Some(explicit.into());
+        assert_eq!(source.locator().unwrap().as_str(), explicit);
+    }
+
     #[test]
     fn real_authorities_are_required_without_normalizing_authored_text() {
         for text in [

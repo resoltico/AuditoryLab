@@ -299,10 +299,8 @@ fn generated_recipe(
         }
         let study: Study =
             toml::from_str(&read(&source.key)?).map_err(crate::RecipeError::Format)?;
-        let doi = study
-            .source_url
-            .strip_prefix("https://doi.org/")
-            .and_then(crate::provenance::normalize_doi)
+        let doi = crate::provenance::normalize_doi(&study.source_url)
+            .filter(|_| study.source_url.starts_with("https://"))
             .ok_or_else(|| author_error("study URL must be a DOI URL"))?;
         sources.push(crate::BibliographySource {
             key: source.key,

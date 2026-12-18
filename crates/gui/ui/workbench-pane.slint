@@ -641,16 +641,18 @@ export component WorkbenchPane inherits Rectangle {
                 }
             }
 
-            Section {
-                title: ViewCaptions.sound-notes;
+            if root.based-on != "": Section {
+                title: Terms.caption-details-and-sources;
                 ui-size: root.ui-size;
-                if root.based-on != "": Text {
+
+                Text {
                     min-width: 0px;
                     text: root.based-on;
                     wrap: word-wrap;
                     vertical-stretch: 0;
                 }
-                if root.based-on != "": HorizontalBox {
+
+                HorizontalBox {
                     padding: 0px;
                     vertical-stretch: 0;
 
@@ -664,6 +666,11 @@ export component WorkbenchPane inherits Rectangle {
 
                     Rectangle { }
                 }
+            }
+
+            Section {
+                title: ViewCaptions.sound-notes;
+                ui-size: root.ui-size;
 
                 NotesField {
                     field: root.summary-field;
@@ -671,7 +678,7 @@ export component WorkbenchPane inherits Rectangle {
                     reset-key: root.document-reset;
                     enabled: root.can-edit;
                     edits-suspended: root.edits-suspended;
-                    accessible-label: Terms.caption-custom-recipe-notes;
+                    accessible-label: ViewCaptions.sound-notes;
                     stage-field(owner, value) => { root.stage-metadata(owner, value); }
                     commit-field(owner, value) => { root.commit-metadata(owner, value); }
                     restore-field(owner) => { root.restore-metadata(owner); }

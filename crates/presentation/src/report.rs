@@ -84,15 +84,14 @@ pub struct GroupReport {
     /// Flat entry membership.
     pub keys: Vec<LibraryKey>,
 }
-impl From<&ResultGroup> for GroupReport {
-    fn from(group: &ResultGroup) -> Self {
-        Self {
+impl GroupReport {
+    /// Project captions and memberships for all groups in one listing.
+    pub fn from_groups(groups: &[ResultGroup]) -> impl Iterator<Item = Self> + '_ {
+        crate::library::group_captions(groups).map(|(group, label)| Self {
             key: group.key.clone(),
-            // Display captions remain separate from independent machine keys.
-            // Keep its wording owned by the same renderer as the human library views.
-            label: crate::library::group_label(&group.label),
+            label,
             keys: group.keys.clone(),
-        }
+        })
     }
 }
 report_struct!(DescriptorReport {
@@ -704,7 +703,7 @@ impl Report {
             query: query.into(),
             unique_count: listing.entries().len(),
             entries: listing.entries().iter().map(EntryReport::from).collect(),
-            groups: listing.groups().iter().map(GroupReport::from).collect(),
+            groups: GroupReport::from_groups(listing.groups()).collect(),
             diagnostics: listing
                 .diagnostics()
                 .iter()

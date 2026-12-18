@@ -26,7 +26,9 @@ The `onboarding-seen` flag lives in the native application configuration directo
 
 ## Browse the Library
 
-Each row shows what its study was about. Selecting a row shows its sound description, study context, dates and preview. **Play selected sound** starts the selected captured recipe. The persistent transport keeps naming the actual playing session while you browse; beside **Stop audio**, **Stop current & play recipe** deliberately replaces it with the selection.
+Rows for current reference conditions show what was studied. Selecting a row shows the sound description, any study context, dates and preview. **Play selected sound** starts the selected captured recipe. The persistent transport keeps naming the actual playing session while you browse; beside **Stop audio**, **Stop current & play recipe** deliberately replaces it with the selection.
+
+**Sound notes** shows the recipe's own notes. **What was studied** appears when the recipe describes a current reference condition. Open **Recipe details…** for the selected recipe's full description, including any ancestor findings and sources. Tab to a source action in Details and activate it to open the reference in your browser. Library and Details show an error beside their reference actions if the desktop immediately refuses to open it.
 
 Collections separate active **All**, read-only **Built-in**, managed **User**, temporary **Open files** and recoverable **Trash**. Wide windows show navigation, results and details together. Compact windows use list/detail navigation and retain scroll and selection when you return.
 
@@ -52,7 +54,7 @@ The native per-user library can be overridden with an absolute `AUDITORYLAB_LIBR
 
 **Open recipe…** admits a regular portable file into Open files. **Close open file** removes its temporary entry. **Add to User Library** imports its content while keeping the original file unchanged.
 
-**Edit a copy** creates a new UUID and retains the source’s notes, bibliography and bounded ancestry. Its first User Library save sets Created and Modified. Source evidence becomes ancestor evidence. The copied-from snapshot remains inspectable during the session; saved lineage retains attribution after reopening.
+**Edit a copy** creates a new UUID and retains the source’s bibliography and bounded ancestry. The copied notes appear in **Sound notes**. Its first User Library save sets Created and Modified. Source evidence becomes ancestor evidence. The copied-from snapshot remains inspectable during the session, and saved lineage retains attribution after reopening.
 
 **Edit saved User recipe** retains its managed identity and observed content token. **Edit external file** retains its opened path, identity and bytes. Save/Discard/Cancel protects dirty content before replacement.
 

@@ -1,14 +1,15 @@
 //! Shared persistent/temporary collection summaries; no target compilation or I/O.
 use crate::core::{DocumentUuid, Timestamp, rhythm};
 use crate::discovery::query::{self, SearchIndex};
-use crate::discovery::query::{Direction, GroupBy, Scope, SortBy};
+use crate::discovery::query::{Direction, GroupBy, QueryError, Scope, SortBy};
 use crate::document::origin::{LibraryKey, VersionToken};
 use crate::document::recipe::RecipeSnapshot;
 use auditorylab_core::{
-    provenance::ConditionRole, provenance::EvidenceScope, provenance::Measure,
-    provenance::Population,
+    provenance::ConditionRole, provenance::DoiIdentity, provenance::EvidenceScope,
+    provenance::Measure, provenance::Population,
 };
 use serde::Serialize;
+use std::collections::{BTreeMap, HashMap, btree_map::Entry};
 
 /// Storage ownership, independent of scientific source or authorship.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
@@ -204,6 +205,76 @@ pub struct CatalogQuery {
     /// Group memberships reference unique flat keys.
     pub group_by: GroupBy,
 }
+
+enum StudySelector<'a> {
+    Doi(DoiIdentity),
+    Key(&'a str),
+}
+
+impl<'a> StudySelector<'a> {
+    fn parse(value: &'a str) -> Result<Self, QueryError> {
+        let invalid = || QueryError::Study {
+            value: value.to_owned(),
+        };
+        let token = value.trim();
+        if token.is_empty() || value.chars().any(char::is_control) {
+            return Err(invalid());
+        }
+        if let Some(key) = value.strip_prefix("key:") {
+            return (!key.trim().is_empty())
+                .then_some(Self::Key(key))
+                .ok_or_else(invalid);
+        }
+        if token.starts_with("10.")
+            || token.split_once(':').is_some_and(|(prefix, rest)| {
+                ["doi", "http", "https"]
+                    .iter()
+                    .any(|name| prefix.eq_ignore_ascii_case(name))
+                    || rest.starts_with("//")
+                        && prefix
+                            .as_bytes()
+                            .first()
+                            .is_some_and(u8::is_ascii_alphabetic)
+                        && prefix.bytes().all(|byte| {
+                            byte.is_ascii_alphanumeric() || matches!(byte, b'+' | b'-' | b'.')
+                        })
+            })
+        {
+            return DoiIdentity::parse(token).map(Self::Doi).ok_or_else(invalid);
+        }
+        Ok(Self::Key(value))
+    }
+
+    fn matches(&self, evidence: &EvidenceFacet) -> bool {
+        match self {
+            Self::Doi(identity) => evidence
+                .doi
+                .as_deref()
+                .is_some_and(|doi| identity.matches(doi)),
+            Self::Key(key) => *key == evidence.source,
+        }
+    }
+}
+
+pub(crate) struct PreparedQuery<'a> {
+    query: &'a CatalogQuery,
+    studies: Vec<StudySelector<'a>>,
+}
+
+impl PreparedQuery<'_> {
+    pub(crate) fn execute<'a>(&self, input: &'a [EntrySummary]) -> QueryResult<'a> {
+        let mut seen = std::collections::BTreeSet::new();
+        let mut entries = input
+            .iter()
+            .filter(|entry| {
+                self.query.matches_prepared(entry, &self.studies) && seen.insert(entry.key.clone())
+            })
+            .collect::<Vec<_>>();
+        self.query.sort(&mut entries);
+        let groups = self.query.groups(&entries);
+        QueryResult { entries, groups }
+    }
+}
 impl Default for CatalogQuery {
     fn default() -> Self {
         Self {
@@ -235,12 +306,23 @@ pub enum GroupLabel {
     Method(rhythm::Method),
     /// No method is declared by the indexed source.
     NoMethod,
-    /// Correlated study: its DOI or bibliography key, and the source's label.
+    /// Correlated DOI study display details.
     Study {
-        /// DOI, or bibliography key without one; also the group identity.
+        /// Display DOI.
         identity: String,
-        /// Human bibliography label, when the source declares one.
+        /// Human bibliography label when the source labels agree.
         label: Option<String>,
+    },
+    /// A study whose source identity belongs to one recipe entry.
+    LocalStudy {
+        /// Recipe-local bibliography key.
+        source: String,
+        /// Human bibliography label.
+        label: Option<String>,
+        /// Title of the owning recipe.
+        recipe_title: String,
+        /// Additional recipe identifier when titles repeat.
+        recipe_identifier: Option<String>,
     },
     /// No current-condition study is declared.
     NoStudy,
@@ -256,6 +338,49 @@ pub struct ResultGroup {
     pub label: GroupLabel,
     /// Unique keys within this group, in result order.
     pub keys: Vec<LibraryKey>,
+}
+
+#[derive(PartialEq, Eq, PartialOrd, Ord)]
+enum StudyIdentity<'a> {
+    Doi(DoiIdentity),
+    Local {
+        source: &'a str,
+        entry: &'a LibraryKey,
+    },
+}
+
+impl<'a> StudyIdentity<'a> {
+    fn new(entry: &'a EntrySummary, evidence: &'a EvidenceFacet) -> Self {
+        evidence
+            .doi
+            .as_deref()
+            .and_then(DoiIdentity::from_stored)
+            .map_or(
+                Self::Local {
+                    source: &evidence.source,
+                    entry: &entry.key,
+                },
+                Self::Doi,
+            )
+    }
+}
+
+#[derive(PartialEq, Eq, PartialOrd, Ord)]
+enum GroupIdentity<'a> {
+    Other(&'static str),
+    Study(StudyIdentity<'a>),
+}
+
+impl GroupIdentity<'_> {
+    fn wire_key(&self) -> String {
+        match self {
+            Self::Other(key) => (*key).into(),
+            Self::Study(StudyIdentity::Doi(doi)) => format!("study:{}", doi.as_str()),
+            Self::Study(StudyIdentity::Local { source, entry }) => {
+                format!("study-local:{entry}:{source}")
+            }
+        }
+    }
 }
 /// Borrowed results cannot accidentally outlive or mutate their input generation.
 #[derive(Debug)]
@@ -322,24 +447,22 @@ impl CatalogQuery {
     /// # Errors
     /// Rejects inverse dates or malformed/empty study selectors.
     pub fn validate(&self) -> Result<(), crate::discovery::query::QueryError> {
+        self.prepare().map(drop)
+    }
+    pub(crate) fn prepare(&self) -> Result<PreparedQuery<'_>, QueryError> {
         self.created.validate()?;
         self.modified.validate()?;
         self.added.validate()?;
-        for study in &self.studies {
-            if study.trim().is_empty()
-                || study == "key:"
-                || study.chars().any(char::is_control)
-                || (study.starts_with("10.")
-                    || study.starts_with("https://doi.org/")
-                    || study.starts_with("doi:"))
-                    && auditorylab_core::provenance::normalize_doi(study).is_none()
-            {
-                return Err(crate::discovery::query::QueryError::Study {
-                    value: study.clone(),
-                });
-            }
-        }
-        Ok(())
+        Ok(PreparedQuery {
+            query: self,
+            studies: self.study_selectors()?,
+        })
+    }
+    fn study_selectors(&self) -> Result<Vec<StudySelector<'_>>, QueryError> {
+        self.studies
+            .iter()
+            .map(|value| StudySelector::parse(value))
+            .collect()
     }
     /// Resolve Automatic using the current scope without overwriting an explicit sort.
     #[must_use]
@@ -366,6 +489,10 @@ impl CatalogQuery {
     /// Test one immutable summary, without I/O, device discovery or rendering.
     #[must_use]
     pub fn matches(&self, entry: &EntrySummary) -> bool {
+        self.study_selectors()
+            .is_ok_and(|studies| self.matches_prepared(entry, &studies))
+    }
+    fn matches_prepared(&self, entry: &EntrySummary, studies: &[StudySelector<'_>]) -> bool {
         let collection = entry.collection();
         let scope = match self.scope {
             Scope::All => {
@@ -385,20 +512,15 @@ impl CatalogQuery {
             && self.created.contains(entry.created_at)
             && self.modified.contains(entry.modified_at)
             && self.added.contains(entry.added_at)
-            && self.matches_evidence(entry)
+            && self.matches_evidence(entry, studies)
     }
-    fn matches_evidence(&self, entry: &EntrySummary) -> bool {
-        if self.studies.is_empty() && self.roles.is_empty() && self.populations.is_empty() {
+    fn matches_evidence(&self, entry: &EntrySummary, studies: &[StudySelector<'_>]) -> bool {
+        if studies.is_empty() && self.roles.is_empty() && self.populations.is_empty() {
             return true;
         }
         entry.evidence.iter().any(|e| {
             e.scope == EvidenceScope::ReferenceCondition
-                && (self.studies.is_empty()
-                    || self.studies.iter().any(|s| {
-                        s.strip_prefix("key:").unwrap_or(s) == e.source
-                            || auditorylab_core::provenance::normalize_doi(s)
-                                .is_some_and(|doi| e.doi.as_ref() == Some(&doi))
-                    }))
+                && (studies.is_empty() || studies.iter().any(|selector| selector.matches(e)))
                 && (self.roles.is_empty() || self.roles.contains(&e.role))
                 && (self.populations.is_empty() || self.populations.contains(&e.population))
         })
@@ -411,15 +533,27 @@ impl CatalogQuery {
         &self,
         input: &'a [EntrySummary],
     ) -> Result<QueryResult<'a>, crate::discovery::query::QueryError> {
-        self.validate()?;
-        let mut seen = std::collections::BTreeSet::new();
-        let mut entries = input
-            .iter()
-            .filter(|entry| self.matches(entry) && seen.insert(entry.key.clone()))
-            .collect::<Vec<_>>();
-        entries.sort_by(|a, b| self.compare(a, b));
-        let groups = self.groups(&entries);
-        Ok(QueryResult { entries, groups })
+        Ok(self.prepare()?.execute(input))
+    }
+    fn sort(&self, entries: &mut [&EntrySummary]) {
+        use std::cmp::Reverse;
+        match self.effective_sort() {
+            (SortBy::Study, Direction::Asc) => entries.sort_by_cached_key(|&entry| {
+                (
+                    study(entry).ok_or(()),
+                    entry.normalized_title.as_str(),
+                    &entry.key,
+                )
+            }),
+            (SortBy::Study, Direction::Desc) => entries.sort_by_cached_key(|&entry| {
+                (
+                    study(entry).map(Reverse).ok_or(()),
+                    entry.normalized_title.as_str(),
+                    &entry.key,
+                )
+            }),
+            _ => entries.sort_by(|a, b| self.compare(a, b)),
+        }
     }
     fn compare(&self, a: &EntrySummary, b: &EntrySummary) -> std::cmp::Ordering {
         let (sort, direction) = self.effective_sort();
@@ -432,7 +566,7 @@ impl CatalogQuery {
                 f64::total_cmp,
             ),
             SortBy::Title => directed(a.normalized_title.cmp(&b.normalized_title), direction),
-            SortBy::Study => optional_compare(study(a), study(b), direction, Ord::cmp),
+            SortBy::Study => unreachable!("study sort uses cached identities"),
             SortBy::Collection => directed(a.collection().cmp(&b.collection()), direction),
             SortBy::Created => optional_compare(a.created_at, b.created_at, direction, Ord::cmp),
             SortBy::Modified => optional_compare(a.modified_at, b.modified_at, direction, Ord::cmp),
@@ -453,10 +587,10 @@ impl CatalogQuery {
         &self,
         input: &[EntrySummary],
     ) -> Result<usize, crate::discovery::query::QueryError> {
-        self.validate()?;
+        let prepared = self.prepare()?;
         Ok(input
             .iter()
-            .filter(|e| self.matches(e))
+            .filter(|e| self.matches_prepared(e, &prepared.studies))
             .map(|e| &e.key)
             .collect::<std::collections::BTreeSet<_>>()
             .len())
@@ -464,10 +598,14 @@ impl CatalogQuery {
     /// Disjunctive unique-key counts; no per-row target validity work.
     #[must_use]
     pub fn facet_counts(&self, input: &[EntrySummary]) -> FacetCounts {
+        let studies = self.study_selectors();
         let count = |q: &Self| {
+            let Ok(studies) = &studies else {
+                return 0;
+            };
             input
                 .iter()
-                .filter(|e| q.matches(e))
+                .filter(|e| q.matches_prepared(e, studies))
                 .map(|e| &e.key)
                 .collect::<std::collections::BTreeSet<_>>()
                 .len()
@@ -492,30 +630,42 @@ impl CatalogQuery {
         FacetCounts { bands, methods }
     }
     fn groups(&self, entries: &[&EntrySummary]) -> Vec<ResultGroup> {
-        let mut groups = std::collections::BTreeMap::<String, ResultGroup>::new();
+        use GroupIdentity::Other;
+        let mut groups = BTreeMap::<GroupIdentity<'_>, ResultGroup>::new();
+        let mut titles = HashMap::new();
+        let mut titled_documents = HashMap::new();
+        if self.group_by == GroupBy::Study {
+            for entry in entries {
+                let title = entry.normalized_title.as_str();
+                *titles.entry(title).or_insert(0_usize) += 1;
+                *titled_documents
+                    .entry((title, entry.document_id))
+                    .or_insert(0_usize) += 1;
+            }
+        }
         for entry in entries {
             let mut values = Vec::new();
             match self.group_by {
                 GroupBy::None => {}
                 GroupBy::Band => {
                     for band in &entry.nominal.bands {
-                        values.push((band.key().into(), GroupLabel::Band(*band)));
+                        values.push((Other(band.key()), GroupLabel::Band(*band)));
                     }
                     if entry.nominal.outside_bands() {
                         values.push((
-                            "other_rates".into(),
+                            Other("other_rates"),
                             GroupLabel::State(crate::discovery::query::RhythmState::OutsideBands),
                         ));
                     }
                     if entry.nominal.no_rhythm() {
                         values.push((
-                            "no_rhythm".into(),
+                            Other("no_rhythm"),
                             GroupLabel::State(crate::discovery::query::RhythmState::None),
                         ));
                     }
                     if entry.nominal.multiple() {
                         values.push((
-                            "multiple_rhythms".into(),
+                            Other("multiple_rhythms"),
                             GroupLabel::State(crate::discovery::query::RhythmState::Multiple),
                         ));
                     }
@@ -523,37 +673,30 @@ impl CatalogQuery {
                         || !entry.nominal.diagnostics.is_empty()
                     {
                         values.push((
-                            "needs_review".into(),
+                            Other("needs_review"),
                             GroupLabel::State(crate::discovery::query::RhythmState::NeedsReview),
                         ));
                     }
                 }
                 GroupBy::Method => {
                     for method in &entry.nominal.methods {
-                        values.push((method.key().into(), GroupLabel::Method(*method)));
+                        values.push((Other(method.key()), GroupLabel::Method(*method)));
                     }
                     if values.is_empty() {
-                        values.push(("none".into(), GroupLabel::NoMethod));
+                        values.push((Other("none"), GroupLabel::NoMethod));
                     }
                 }
                 GroupBy::Study => {
-                    for e in entry
-                        .evidence
-                        .iter()
-                        .filter(|e| e.scope == EvidenceScope::ReferenceCondition)
-                    {
-                        let identity = e.doi.as_deref().unwrap_or(&e.source).to_owned();
-                        values.push((
-                            format!("study:{identity}"),
-                            GroupLabel::Study {
-                                identity,
-                                label: e.label.clone(),
-                            },
-                        ));
-                    }
-                    if values.is_empty() {
-                        values.push(("no-current-study".into(), GroupLabel::NoStudy));
-                    }
+                    values = study_groups(entry, || {
+                        let title = entry.normalized_title.as_str();
+                        (titles[title] > 1).then(|| {
+                            if titled_documents[&(title, entry.document_id)] > 1 {
+                                entry.key.to_string()
+                            } else {
+                                entry.document_id.to_string()
+                            }
+                        })
+                    });
                 }
                 GroupBy::Collection => {
                     // Group identities are wire data; render captions from GroupLabel.
@@ -562,18 +705,11 @@ impl CatalogQuery {
                         Collection::User => "User",
                         Collection::External => "Open files",
                     };
-                    values.push((key.into(), GroupLabel::Collection(entry.collection())));
+                    values.push((Other(key), GroupLabel::Collection(entry.collection())));
                 }
             }
             for (key, label) in values {
-                let group = groups.entry(key.clone()).or_insert_with(|| ResultGroup {
-                    key,
-                    label,
-                    keys: Vec::new(),
-                });
-                if !group.keys.contains(&entry.key) {
-                    group.keys.push(entry.key.clone());
-                }
+                add_group_member(&mut groups, key, label, &entry.key);
             }
         }
         let mut groups = groups.into_values().collect::<Vec<_>>();
@@ -581,6 +717,75 @@ impl CatalogQuery {
         groups
     }
 }
+fn add_group_member<'a>(
+    groups: &mut BTreeMap<GroupIdentity<'a>, ResultGroup>,
+    identity: GroupIdentity<'a>,
+    label: GroupLabel,
+    member: &LibraryKey,
+) {
+    let group = match groups.entry(identity) {
+        Entry::Vacant(slot) => {
+            let key = slot.key().wire_key();
+            slot.insert(ResultGroup {
+                key,
+                label,
+                keys: Vec::new(),
+            })
+        }
+        Entry::Occupied(slot) => {
+            let group = slot.into_mut();
+            if let (GroupLabel::Study { label: agreed, .. }, GroupLabel::Study { label, .. }) =
+                (&mut group.label, label)
+                && *agreed != label
+            {
+                // Once labels disagree, the DOI alone represents the group.
+                *agreed = None;
+            }
+            group
+        }
+    };
+    // Each result key is visited once, so duplicate memberships for this
+    // entry can only repeat the last key in a group.
+    if group.keys.last() != Some(member) {
+        group.keys.push(member.clone());
+    }
+}
+
+fn study_groups(
+    entry: &EntrySummary,
+    recipe_identifier: impl Fn() -> Option<String>,
+) -> Vec<(GroupIdentity<'_>, GroupLabel)> {
+    let mut groups = Vec::new();
+    for evidence in entry
+        .evidence
+        .iter()
+        .filter(|e| e.scope == EvidenceScope::ReferenceCondition)
+    {
+        let identity = StudyIdentity::new(entry, evidence);
+        let label = evidence.label.as_deref().map(str::trim).map(str::to_owned);
+        let heading = match &identity {
+            StudyIdentity::Doi(doi) => GroupLabel::Study {
+                identity: doi.as_str().to_owned(),
+                label,
+            },
+            StudyIdentity::Local { source, .. } => GroupLabel::LocalStudy {
+                source: (*source).to_owned(),
+                label,
+                recipe_title: entry.title.clone(),
+                recipe_identifier: recipe_identifier(),
+            },
+        };
+        groups.push((GroupIdentity::Study(identity), heading));
+    }
+    if groups.is_empty() {
+        groups.push((
+            GroupIdentity::Other("no-current-study"),
+            GroupLabel::NoStudy,
+        ));
+    }
+    groups
+}
+
 fn directed(order: std::cmp::Ordering, direction: Direction) -> std::cmp::Ordering {
     if direction == Direction::Desc {
         order.reverse()
@@ -607,12 +812,12 @@ fn rate(entry: &EntrySummary, query: &query::RhythmQuery) -> Option<f64> {
         .matching_rate(&query.bands, &query.methods)
         .or_else(|| entry.nominal.rhythms.iter().map(|r| r.hz).reduce(f64::min))
 }
-fn study(entry: &EntrySummary) -> Option<String> {
+fn study(entry: &EntrySummary) -> Option<StudyIdentity<'_>> {
     entry
         .evidence
         .iter()
         .filter(|e| e.scope == EvidenceScope::ReferenceCondition)
-        .map(|e| e.doi.as_deref().unwrap_or(&e.source).to_owned())
+        .map(|e| StudyIdentity::new(entry, e))
         .min()
 }
 

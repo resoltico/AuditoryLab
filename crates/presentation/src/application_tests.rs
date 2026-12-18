@@ -217,7 +217,9 @@ fn structured_library_rows_keep_saved_identity_and_rate_independent_classificati
     let view = crate::workspace::library_view(&ws.library_view());
     let typed = ws.library_view();
     assert_eq!(typed.rows.len(), 1);
-    let row = crate::library::row(&typed.rows[0], typed.sort);
+    let row = crate::library::rows(&typed.rows, typed.sort)
+        .next()
+        .unwrap();
     assert!(row.key.contains("ioannou-2015-binaural-2-hz"));
     assert_eq!(row.bands, "Delta");
     assert!(row.collection.contains("Read only"));
@@ -232,7 +234,10 @@ fn structured_library_rows_keep_saved_identity_and_rate_independent_classificati
         classification
     );
     assert_eq!(
-        crate::library::row(&ws.library_view().rows[0], ws.library_view().sort).key,
+        crate::library::rows(&ws.library_view().rows, ws.library_view().sort)
+            .next()
+            .unwrap()
+            .key,
         row.key
     );
 }
@@ -692,12 +697,12 @@ fn copies_keep_source_attribution_without_research_claims_and_match_recipe_ids()
             .collect::<Vec<_>>(),
         recipe_ids
     );
-    let about = crate::recipe::about(&d.recipe().unwrap()).unwrap();
+    let copy = d.recipe().unwrap();
     assert_eq!(
-        about.summary,
-        crate::recipe::snapshot_about(&(snapshot)).unwrap().summary
+        copy.description().unwrap().notes,
+        snapshot.recipe().description().unwrap().notes
     );
-    assert!(about.research.is_none());
+    assert!(crate::recipe::research(&copy).is_none());
 }
 
 #[test]
@@ -800,11 +805,18 @@ fn copied_attribution_and_reimported_notes_reach_library_details() {
     let mut draft = Draft::from_snapshot(&source).unwrap();
     draft.set_summary("Own notes".into());
     let recipe = draft.recipe().unwrap();
-    assert!(crate::recipe::about(&recipe).unwrap().research.is_none());
+    assert!(crate::recipe::research(&recipe).is_none());
     let derived = RecipeSnapshot::new(Origin::Stream("derivative".into()), recipe);
     // The copy's ancestor study is not its own research; it appears once as further evidence.
     let details = crate::snapshot_details_at(&(derived), SampleRate::DEFAULT);
     assert!(details.contains("Further evidence (Ancestor") && details.contains("Further source ("));
+    assert_eq!(
+        details
+            .matches("Research findings describe the ancestor")
+            .count(),
+        1
+    );
+    assert_eq!(details.matches("Own notes").count(), 1);
     assert!(!details.contains("Studied for: Human study: Brain-rhythm response\nStudied for"));
     let mut changed = derived.recipe().clone().into_builder();
     changed.content.lineage[0].note = "reimport-source-marker".into();
@@ -842,24 +854,30 @@ fn rows_show_sort_dates_unknown_edit_and_duration() {
         requires_read: false,
     };
     for sort in [SortBy::Modified, SortBy::Added] {
-        let text = crate::library::row(&row, sort);
+        let text = crate::library::rows(std::slice::from_ref(&row), sort)
+            .next()
+            .unwrap();
         assert_eq!(text.key, entry.key.to_string());
         assert!(text.text.contains("Edited: Unknown") && text.text.contains("Added here:"));
         assert!(text.text.contains("Duration 1 min"));
     }
-    let text = crate::library::row(&row, SortBy::Created);
+    let text = crate::library::rows(std::slice::from_ref(&row), SortBy::Created)
+        .next()
+        .unwrap();
     assert!(text.text.contains(&format!(
         "Created: {}",
         crate::library::calendar::local_timestamp(entry.created_at.unwrap())
     )));
-    let stale = crate::library::row(
-        &LibraryRowView::Entry {
+    let stale = crate::library::rows(
+        &[LibraryRowView::Entry {
             handle: handle.clone(),
             entry: Box::new(entry),
             requires_read: true,
-        },
+        }],
         SortBy::Modified,
-    );
+    )
+    .next()
+    .unwrap();
     assert!(stale.text.contains("Needs review"));
 }
 
@@ -955,7 +973,7 @@ fn repeated_views_keep_all_rendered_fields_and_empty_selection_clears_text() {
     let mut ws = workspace();
     let initial = crate::workspace::library_view(&ws.library_view());
     assert_eq!(initial.title, ws.selected().unwrap().title());
-    assert!(initial.details.contains(&initial.title));
+    assert_ne!(initial.structure, "");
     let editor = crate::workspace::editor_view(&ws.editor_view());
     let actions = crate::workspace::action_view(&ws.action_view(), &ws);
     for _ in 0..10 {
@@ -973,7 +991,7 @@ fn repeated_views_keep_all_rendered_fields_and_empty_selection_clears_text() {
     .unwrap();
     let empty = crate::workspace::library_view(&ws.library_view());
     assert!(
-        ws.library_view().rows.is_empty() && empty.title.is_empty() && empty.details.is_empty()
+        ws.library_view().rows.is_empty() && empty.title.is_empty() && empty.structure.is_empty()
     );
     assert!(!ws.action_view().can_play());
 }
