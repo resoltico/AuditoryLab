@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+### Contributors
+
+- Verify shared installer harnesses against the existing source pin. Native Windows tests require a live prior executable during an update.
+- Smoke-test the published installers by release tag on Linux and Windows.
+
 ## [0.16.0] - 2026-12-18
 
 ### Action required

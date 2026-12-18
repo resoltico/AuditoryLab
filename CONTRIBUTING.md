@@ -120,12 +120,12 @@ the symlink fixture skips only if creating the link fails with WinError 1314.
 
 The self-contained scripts in [install/](install/) share the reviewed
 [PDFConcat](https://github.com/resoltico/pdfconcat/tree/main/install) engine with
-EML Attachment Remover and HTMLCut. Only the bounded literal product settings differ.
-`install/engine-source.txt` pins the canonical PDFConcat commit; end users do not
-fetch code from either other repository at runtime. When changing behavior,
-review and commit it in PDFConcat, synchronize all consumer engines while
-preserving product settings, update their full commit pins, and qualify all four.
-Keep archive layouts, architecture names and legal-material lists product-specific.
+EML Attachment Remover and HTMLCut. The standalone installers differ only in
+bounded literal product settings. `install/engine-source.txt` also pins the shared
+Bash and PowerShell qualification drivers and the public smoke scripts. Commit
+shared changes in PDFConcat, then copy them, update all consumer pins and qualify
+all four repositories. Keep the product installer settings and local
+`install_test_product.sh` and `install_test_product.ps1` fixtures.
 
 ```sh
 python3 install/check-sync.py /absolute/path/to/PDFConcat

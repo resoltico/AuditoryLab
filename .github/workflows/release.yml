@@ -270,3 +270,17 @@ jobs:
           sudo apt-get update --error-on=any
           sudo apt-get install --yes --no-install-recommends libasound2t64
       - run: sh install/smoke-public.sh "$GITHUB_REPOSITORY" "v${RELEASE_VERSION}" auditorylab SHA256SUMS
+
+  public-install-windows:
+    name: Smoke-test the public Windows installer
+    needs: publish
+    runs-on: windows-2022
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - env:
+          TAG: v${{ inputs.version }}
+        shell: pwsh
+        run: ./install/smoke-public.ps1 -Repository $env:GITHUB_REPOSITORY -Tag $env:TAG -Command auditorylab -Manifest SHA256SUMS -Prefix AUDITORYLAB
