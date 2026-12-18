@@ -68,8 +68,11 @@ jobs:
     needs: [check, build]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    outputs:
+      verification-artifact-id: ${{ steps.bundle.outputs.artifact-id }}
     permissions:
       contents: read
+      actions: read
       attestations: write
       id-token: write
     steps:
@@ -80,16 +83,24 @@ jobs:
           mkdir -p target/tmp
           echo "TMPDIR=${GITHUB_WORKSPACE}/target/tmp" >> "$GITHUB_ENV"
       - run: rustup toolchain install
+      - name: Resolve qualified package artifacts from this run
+        id: packages
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_ARTIFACT_ID: ${{ needs.build.outputs.source-artifact-id }}
+        run: |
+          test -n "$SOURCE_ARTIFACT_ID"
+          python3 -B .github/release_artifacts.py >> "$GITHUB_OUTPUT"
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          pattern: dist-*
+          artifact-ids: ${{ steps.packages.outputs.artifact-ids }}
           path: target/distributions
           merge-multiple: false
           digest-mismatch: error
       - name: Download the source qualified with these binaries
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: corresponding-source
+          artifact-ids: ${{ needs.build.outputs.source-artifact-id }}
           path: target/source-artifact
           digest-mismatch: error
       - name: Write checksums and release notes
@@ -109,9 +120,10 @@ jobs:
           BUNDLE_PATH: ${{ steps.provenance.outputs.bundle-path }}
         run: cp "$BUNDLE_PATH" target/provenance.jsonl
       - name: Upload verification bundle
+        id: bundle
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: release-verification
+          name: release-verification-attempt-${{ github.run_attempt }}
           retention-days: 30
           path: |
             target/assets/*
@@ -135,9 +147,13 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Require the verification bundle from preparation
+        env:
+          VERIFICATION_ARTIFACT_ID: ${{ needs.prepare.outputs.verification-artifact-id }}
+        run: test -n "$VERIFICATION_ARTIFACT_ID"
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: release-verification
+          artifact-ids: ${{ needs.prepare.outputs.verification-artifact-id }}
           path: target
           digest-mismatch: error
       - name: Shells and Linux runtime for the actual CLI
@@ -173,9 +189,13 @@ jobs:
         run: |
           mkdir -p target/tmp
           echo "TMPDIR=${GITHUB_WORKSPACE}/target/tmp" >> "$GITHUB_ENV"
+      - name: Require the verification bundle from preparation
+        env:
+          VERIFICATION_ARTIFACT_ID: ${{ needs.prepare.outputs.verification-artifact-id }}
+        run: test -n "$VERIFICATION_ARTIFACT_ID"
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: release-verification
+          artifact-ids: ${{ needs.prepare.outputs.verification-artifact-id }}
           path: target
           digest-mismatch: error
       - name: Verify downloaded checksums and provenance
@@ -189,7 +209,7 @@ jobs:
           done
   publish:
     if: inputs.publish && github.ref == 'refs/heads/main'
-    needs: verify
+    needs: [prepare, verify]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -204,9 +224,13 @@ jobs:
         run: |
           mkdir -p target/tmp
           echo "TMPDIR=${GITHUB_WORKSPACE}/target/tmp" >> "$GITHUB_ENV"
+      - name: Require the verification bundle from preparation
+        env:
+          VERIFICATION_ARTIFACT_ID: ${{ needs.prepare.outputs.verification-artifact-id }}
+        run: test -n "$VERIFICATION_ARTIFACT_ID"
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: release-verification
+          artifact-ids: ${{ needs.prepare.outputs.verification-artifact-id }}
           path: target
           digest-mismatch: error
       - name: Verify downloaded checksums

@@ -38,6 +38,7 @@
 
 ### Contributors
 
+- Rerun callback benchmarks independently and reuse qualified artifacts from successful jobs in the same CI run. [Checks](CONTRIBUTING.md#callback-cost-check)
 - Generate native Windows release notices from PowerShell 5.1 and 7. [Packaging](docs/releasing.md)
 - Run installer same-directory, hard-link and symlink checks independently. Windows reports when symlink creation requires an unavailable privilege.
 
