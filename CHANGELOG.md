@@ -2,9 +2,12 @@
 
 ## [Unreleased]
 
+## [0.16.0] - 2026-12-18
+
 ### Action required
 
 - Prefix DOI-shaped or URL-shaped local study keys with `key:`. Correct malformed DOI or resolver URL selectors. [Recipe format](docs/formats.md#dates-evidence-and-ancestry)
+- Remove control characters from DOI fields. Recipes containing them are refused. [Recipe schema](docs/formats.md#recipe-schema)
 - Refresh cached Study group IDs. Equivalent DOI spellings share a canonical ID, and DOI-less groups use recipe-local IDs. [Output format](docs/formats.md#cli-json-output)
 
 ### Changes
@@ -33,7 +36,7 @@
 - Keep number signs, question marks and backslashes in DOI-only identifiers when building reference links.
 - Preserve Unicode and literal or percent-encoded dot segments in DOI-only links, and show immediate desktop reference-opening failures in the initiating pane.
 - Preserve query and fragment text in pasted DOI resolver links and match study filters by DOI path. [Recipe format](docs/formats.md#dates-evidence-and-ancestry)
-- Protect DOI paths in imported links, accept protected resolver links in study filters, and report control characters in DOI fields.
+- Protect DOI paths in imported links and accept protected resolver links in study filters.
 - Keep copy attribution neutral and show reference-condition research even when a recipe omits its description.
 - Separate managed library membership from the audio description in CLI text output.
 
