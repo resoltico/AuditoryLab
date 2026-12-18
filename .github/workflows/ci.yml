@@ -6,6 +6,9 @@ on:
   schedule:
     - cron: '17 5 * * 1'
   workflow_call:
+    outputs:
+      source-artifact-id:
+        value: ${{ jobs.lint.outputs.source-artifact-id }}
     inputs:
       release:
         description: Run the full release qualification, including scoped mutations
@@ -36,6 +39,7 @@ jobs:
     timeout-minutes: 20
     outputs:
       core-changed: ${{ steps.changes.outputs.core-changed || 'true' }}
+      source-artifact-id: ${{ steps.source.outputs.artifact-id }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -129,10 +133,11 @@ jobs:
           fi
           mv vendor-unavailable vendor
       - name: Make matching Corresponding Source available beside CI binaries
+        id: source
         if: github.event_name != 'schedule'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: corresponding-source
+          name: corresponding-source-attempt-${{ github.run_attempt }}
           path: target/auditorylab-*-source.tar.gz
           if-no-files-found: error
           retention-days: ${{ inputs.release && 30 || 0 }}
@@ -184,6 +189,8 @@ jobs:
     # and extracted archives are still built/tested on macOS 15, including Intel.
     runs-on: macos-26
     timeout-minutes: 10
+    outputs:
+      artifact-id: ${{ steps.upload.outputs.artifact-id }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -197,9 +204,10 @@ jobs:
           echo "DEVELOPER_DIR=$developer" >> "$GITHUB_ENV"
       - run: rustup toolchain install
       - run: cargo xtask compile-icons target/macos-icons
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      - id: upload
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: macos-icons-${{ github.sha }}
+          name: macos-icons-${{ github.sha }}-attempt-${{ github.run_attempt }}
           path: target/macos-icons/*
           if-no-files-found: error
           retention-days: ${{ inputs.release && 30 || 0 }}
@@ -209,6 +217,7 @@ jobs:
     outputs:
       native: ${{ steps.matrix.outputs.native }}
       macos: ${{ steps.matrix.outputs.macos }}
+      callback: ${{ steps.matrix.outputs.callback }}
       other: ${{ steps.matrix.outputs.other }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -222,6 +231,11 @@ jobs:
           print('native=' + json.dumps(data))
           for key, mac in [('macos', True), ('other', False)]:
               print(key + '=' + json.dumps({'include': [x for x in data['include'] if x['platform'].startswith('macos-') == mac]}))
+          callback_targets = {'x86_64-unknown-linux-gnu', 'aarch64-apple-darwin'}
+          callback = [x for x in data['include'] if x['target'] in callback_targets]
+          if {x['target'] for x in callback} != callback_targets:
+              raise SystemExit('Missing native callback benchmark target')
+          print('callback=' + json.dumps({'include': callback}))
           PYTHON
   native:
     needs: matrix
@@ -258,9 +272,6 @@ jobs:
           CARGO_TARGET_DIR: target/vendor-tests
         run: cargo test --manifest-path third_party/i-slint-core/Cargo.toml --locked --no-default-features --features std --lib reveal_bounds_tests
       - run: cargo test --workspace --locked
-      - name: Check callback median cost
-        if: matrix.target == 'x86_64-unknown-linux-gnu' || matrix.target == 'aarch64-apple-darwin'
-        run: cargo test -p auditorylab-app --profile dist --locked callback_cost -- --ignored --nocapture
       - run: cargo test -p auditorylab-app --test library_process --locked
       - name: Verify macOS termination request contracts
         if: runner.os == 'macOS'
@@ -278,6 +289,31 @@ jobs:
         run: cargo doc --workspace --no-deps --locked
         env:
           RUSTDOCFLAGS: '-D warnings'
+  callback-benchmark:
+    name: Callback benchmark (${{ matrix.platform }})
+    needs: matrix
+    if: github.event_name != 'schedule'
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.matrix.outputs.callback) }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Prepare temporary directory
+        run: |
+          mkdir -p target/tmp
+          echo "TMPDIR=${GITHUB_WORKSPACE}/target/tmp" >> "$GITHUB_ENV"
+      - name: Install Linux build prerequisites
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes build-essential pkg-config libasound2-dev
+      - run: rustup toolchain install
+      - name: Check callback median cost
+        run: cargo test -p auditorylab-app --profile dist --locked callback_cost -- --ignored --nocapture
   package:
     needs: matrix
     if: github.event_name != 'schedule'
@@ -321,13 +357,6 @@ jobs:
       - name: Install cargo-about
         if: steps.about-cache.outputs.cache-hit != 'true'
         run: cargo install cargo-about --version "$CARGO_ABOUT_VERSION" --locked --features cli
-      - name: Download native icon resources for this source
-        if: runner.os == 'macOS'
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: macos-icons-${{ github.sha }}
-          path: target/macos-icons
-          digest-mismatch: error
       - name: Lint Windows CLI installers
         if: runner.os == 'Windows'
         shell: pwsh
@@ -339,12 +368,7 @@ jobs:
       - name: Build archives and run host smoke tests
         env:
           DIST_TARGET: ${{ matrix.target }}
-        run: |
-          args=(--target "$DIST_TARGET")
-          if [[ "$RUNNER_OS" == macOS ]]; then
-            args+=(--icons target/macos-icons)
-          fi
-          cargo xtask dist "${args[@]}"
+        run: cargo xtask dist --target "$DIST_TARGET"
       - name: Stage checksum-bound CLI installers
         if: "!inputs.release"
         run: python3 install/prepare-test-release.py target/dist
@@ -363,7 +387,7 @@ jobs:
       - name: Upload distributions
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: dist-${{ matrix.platform }}
+          name: dist-${{ matrix.platform }}-attempt-${{ github.run_attempt }}
           path: |
             target/dist/*.tar.gz
             target/dist/*.zip
@@ -413,11 +437,14 @@ jobs:
       - name: Install cargo-about
         if: steps.about-cache.outputs.cache-hit != 'true'
         run: cargo install cargo-about --version "$CARGO_ABOUT_VERSION" --locked --features cli
+      - name: Require an icon artifact from the successful producer
+        env:
+          ICON_ARTIFACT_ID: ${{ needs.icons.outputs.artifact-id }}
+        run: test -n "$ICON_ARTIFACT_ID"
       - name: Download native icon resources for this source
-        if: runner.os == 'macOS'
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: macos-icons-${{ github.sha }}
+          artifact-ids: ${{ needs.icons.outputs.artifact-id }}
           path: target/macos-icons
           digest-mismatch: error
       - name: Lint Windows CLI installers
@@ -431,12 +458,7 @@ jobs:
       - name: Build archives and run host smoke tests
         env:
           DIST_TARGET: ${{ matrix.target }}
-        run: |
-          args=(--target "$DIST_TARGET")
-          if [[ "$RUNNER_OS" == macOS ]]; then
-            args+=(--icons target/macos-icons)
-          fi
-          cargo xtask dist "${args[@]}"
+        run: cargo xtask dist --target "$DIST_TARGET" --icons target/macos-icons
       - name: Stage checksum-bound CLI installers
         if: "!inputs.release"
         run: python3 install/prepare-test-release.py target/dist
@@ -455,7 +477,7 @@ jobs:
       - name: Upload distributions
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: dist-${{ matrix.platform }}
+          name: dist-${{ matrix.platform }}-attempt-${{ github.run_attempt }}
           path: |
             target/dist/*.tar.gz
             target/dist/*.zip
@@ -609,7 +631,7 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
-          name: core-${{ strategy.job-index }}-mutations
+          name: core-${{ strategy.job-index }}-mutations-attempt-${{ github.run_attempt }}
           path: target/mutations/mutants.out/
           if-no-files-found: error
   native-graphical-linux:
@@ -644,7 +666,7 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: failure()
         with:
-          name: native-failure-${{ matrix.session }}-${{ github.sha }}
+          name: native-failure-${{ matrix.session }}-${{ github.sha }}-attempt-${{ github.run_attempt }}
           path: target/native-${{ matrix.session }}/*
           if-no-files-found: error
   native-graphical-windows:
@@ -682,12 +704,12 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: failure()
         with:
-          name: native-failure-windows-${{ github.sha }}
+          name: native-failure-windows-${{ github.sha }}-attempt-${{ github.run_attempt }}
           path: target/native-windows/*
           if-no-files-found: error
   required:
     if: always() && github.event_name != 'schedule'
-    needs: [lint, domain, matrix, icons, native, package, package-macos, mutation, native-graphical-linux, native-graphical-windows]
+    needs: [lint, domain, matrix, icons, native, callback-benchmark, package, package-macos, mutation, native-graphical-linux, native-graphical-windows]
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
