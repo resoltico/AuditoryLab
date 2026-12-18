@@ -16,6 +16,7 @@
 
 ### Fixed
 
+- On Windows, report that the archive SHA-256 matches its checksum entry. On all platforms, name the checksum file when verification fails. [Installation](docs/INSTALL.md)
 - Keep Study headings stable when DOI labels disagree, identify the owning recipe for DOI-less sources, and distinguish matching captions even when their Unicode spellings differ.
 - Keep keyboard focus and selection on the Library row you chose when the same recipe appears in several groups.
 - Announce Library group headings and storage diagnostics as text without opening Recipe Details.
