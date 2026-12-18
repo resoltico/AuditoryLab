@@ -2,6 +2,11 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # Exact published-script qualification against real archives, in isolated homes.
 set -euo pipefail
+# Bash 4.4 added inheritance of errexit in command substitutions. macOS
+# system Bash predates it, so keep explicit failure handling in helpers.
+if (( BASH_VERSINFO[0] > 4 || (BASH_VERSINFO[0] == 4 && BASH_VERSINFO[1] >= 4) )); then
+    shopt -s inherit_errexit
+fi
 
 completed=0
 work=
@@ -82,6 +87,9 @@ if [[ "${2:-}" == --verify-primary ]]; then
     completed=1
     exit 0
 fi
+driver_dir=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
+product_fixture=${driver_dir}/install_test_product.sh
+[[ -f "${product_fixture}" ]] || { echo "Missing product installer fixture: ${product_fixture}" >&2; exit 2; }
 
 fail() { printf '    FAIL: %s\n' "$*" >&2; failures=$((failures + 1)); }
 assert() { local reason=$1; shift; if "$@"; then :; else fail "${reason}"; fi; }
@@ -225,9 +233,6 @@ if command -v zsh >/dev/null; then
     assert 'original last line preserved' grep -qx 'export KEEP=1' "${fixture_home}/.zshrc"
     count=$(marker_count "${fixture_home}/.zshrc"); assert 'one PATH line' test "${count}" = 1
     resolved=$(resolve_in "${zsh_path}" -i -c "command -v ${command_name}"); assert 'new zsh finds installed program' test "${resolved}" = "${fixture_home}/.local/bin/${command_name}"
-    for legal in ${legal_files}; do
-        assert "installer retains ${legal}" test -s "${fixture_home}/.local/bin/.${command_name}-install/legal/${legal}"
-    done
     run_installer /bin/zsh; expect_exit 0 'reinstall'
     assert 'reinstall reported' grep -q reinstalled "${work}/out"
     count=$(marker_count "${fixture_home}/.zshrc"); assert 'still one owned line' test "${count}" = 1
@@ -315,13 +320,11 @@ awk '/^sh install.sh --uninstall / {print}' "${work}/out" > "${work}/hint.sh"
 assert 'printed uninstall command has valid shell syntax' sh -n "${work}/hint.sh"
 help_command=$(sed -n 's/^Open a new terminal after a PATH change. Run: //p' "${work}/out")
 assert 'printed quoted command runs installed program' env -i HOME="${fixture_home}" PATH="${base_path}" sh -c "${help_command}"
-# Export opens no audio device; every source and destination belongs to this fixture.
-printf "schema_version=5\n[timing]\nduration_seconds=0.000125\nfade_seconds=0\n[sound]\ncomponent=[]\n[document]\nid='00000000-0000-4000-8000-000000000001'\n" > "${fixture_home}/one-frame.toml"
-env -i HOME="${fixture_home}" PATH="${base_path}" "${custom_dir}/${command_name}" export --file "${fixture_home}/one-frame.toml" --sample-rate 8000 --output "${fixture_home}/one-frame.wav" > "${work}/cli-smoke"
-assert 'installed CLI exports an isolated WAV' test -s "${fixture_home}/one-frame.wav"
-riff_signature=$(head -c 4 "${fixture_home}/one-frame.wav")
-assert 'exported file has RIFF signature' test "${riff_signature}" = RIFF
-
+for legal in ${legal_files}; do
+    assert "installer retains ${legal}" test -s "${custom_dir}/.${command_name}-install/legal/${legal}"
+done
+assert 'installed product passes its native smoke test' env -i HOME="${fixture_home}" PATH="${base_path}" TMPDIR="${work}" \
+    /bin/bash "${product_fixture}" smoke "${custom_dir}/${command_name}"
 run_installer /bin/sh --install-dir "${custom_dir}" --uninstall; expect_exit 0 'custom uninstall'
 assert 'installer-created folder removed' test ! -e "${custom_dir}"
 
@@ -362,7 +365,8 @@ begin 'uninstall restores a profile without a final newline'
 printf '# existing profile without a newline' > "${fixture_home}/.profile"
 cp "${fixture_home}/.profile" "${work}/original-startup"
 run_installer /bin/sh; expect_exit 0 'install adds its entry after a separator'
-assert 'installer still adds a PATH entry' test "$(marker_count "${fixture_home}/.profile")" = 1
+entries=$(marker_count "${fixture_home}/.profile")
+assert 'installer still adds a PATH entry' test "${entries}" = 1
 run_installer /bin/sh; expect_exit 0 'update retains the recorded separator ownership'
 run_installer /bin/sh --uninstall; expect_exit 0 'uninstall removes the entry and its verified separator'
 assert 'startup file restored byte-for-byte' cmp -s "${fixture_home}/.profile" "${work}/original-startup"
@@ -1213,7 +1217,7 @@ if [ "$matched" = 1 ] && [ "$INSTALLER_TEST_MODE" = failure ]; then exit 91; fi
 if [ "$matched" = 1 ]; then
     recipient=$PPID
     [ "$INSTALLER_TEST_MODE" != group ] || recipient=-$recipient
-    kill -s "$INSTALLER_TEST_SIGNAL" -- "$recipient"
+    exec python3 -c 'import os, signal, sys; os.kill(int(sys.argv[1]), signal.Signals["SIG" + sys.argv[2]])' "$recipient" "$INSTALLER_TEST_SIGNAL"
 fi
 ''')
     shim.chmod(0o755)
@@ -1501,6 +1505,12 @@ PY
 then :; else fail 'startup rewrite recovery matrix'; fi
 
 printf '\n'
+if [[ "${platform}" == macos ]]; then
+    begin 'product-specific macOS compatibility checks'
+    assert 'product-specific macOS compatibility checks pass' env -i HOME="${fixture_home}" PATH="${base_path}" TMPDIR="${work}" \
+        /bin/bash "${product_fixture}" macos-compatibility "${installer}"
+fi
+
 if [[ "${failures}" -gt 0 ]]; then printf '%s check(s) failed.\n' "${failures}" >&2; exit 1; fi
 printf 'All installer checks passed.\n'
 completed=1

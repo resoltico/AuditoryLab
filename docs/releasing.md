@@ -92,10 +92,10 @@ gate publication.
 
 The publishing job downloads the verified bytes and rechecks their checksums. It checks that main still names the checked commit, creates a draft release, compares uploaded digests with the built bytes, then publishes. It never replaces published tags or assets.
 
-After publication, the public installer smoke job checks the published shell
-installer against `SHA256SUMS`, installs the release on Linux, runs the installed
-CLI by full path, and uninstalls with download commands blocked. If the check
-fails, inspect the published assets and job output before deciding how to recover.
+After publication, the public installer smoke jobs verify the tagged installers
+against `SHA256SUMS` on Linux and Windows. Each installs the pinned version, runs
+the installed CLI by full path, and verifies offline uninstall. If a check fails,
+inspect the published assets and job output before deciding how to recover.
 
 If publication stops at a draft, inspect the failed step and its logs and compare every uploaded digest and source commit. Resolve recovery of that draft explicitly; a failed job alone does not establish whether server-side publication occurred. Changed published bytes need a new version.
 
