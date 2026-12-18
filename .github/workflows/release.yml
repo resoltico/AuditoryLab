@@ -269,4 +269,4 @@ jobs:
         run: |
           sudo apt-get update --error-on=any
           sudo apt-get install --yes --no-install-recommends libasound2t64
-      - run: sh install/smoke-public.sh "$GITHUB_REPOSITORY" "v${RELEASE_VERSION}" auditorylab
+      - run: sh install/smoke-public.sh "$GITHUB_REPOSITORY" "v${RELEASE_VERSION}" auditorylab SHA256SUMS
